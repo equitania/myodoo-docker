@@ -49,6 +49,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 import json
+import hashlib
 
 ##############################################################################
 # Logging and console verbosity
@@ -148,8 +149,8 @@ if os.environ.get('GETSCRIPTS_DEBUG', '').lower() in ('1', 'true', 'yes'):
     logger.debug("Debug logging enabled")
 
 # Script version and date
-SCRIPT_VERSION = "9.42.0"
-SCRIPT_DATE = "19.11.2026"
+SCRIPT_VERSION = "9.43.0"
+SCRIPT_DATE = "05.12.2026"
 
 # Branch of myodoo-docker this server tracks - the single source of truth for
 # main() (update_repository() call) and self_update_and_reexec() (which must
@@ -4058,6 +4059,156 @@ def _run_git_network(command: str, **kwargs) -> subprocess.CompletedProcess:
 _REPO_PULL_STATE: Dict[str, Any] = {"pulled": False, "prev_head": None, "reported": False}
 
 
+# Written by the person who rewrites the GitHub history (git filter-repo), as a
+# commit on top of the rewritten branch: one line per old commit,
+# "<sha256 of the old commit ID> <new commit ID>". The old IDs are hashed so the
+# file is no published index of the commits the rewrite removed (GitHub keeps
+# them fetchable by ID until its support purges them). Exact where a heuristic
+# would guess: a server is moved only when its HEAD is listed.
+HISTORY_REWRITE_MAP = "history-rewrite.map"
+_ZERO_SHA = "0" * 40
+
+
+def _git_local(repo: str, *args: str) -> subprocess.CompletedProcess:
+    """Run a local (non-network) git command in `repo`, never raising."""
+    try:
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,  # noqa: S603,S607
+                              errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(args, 1, "", str(exc))
+
+
+def rewritten_commit_for(repo: str, ref: str, old_sha: str) -> Optional[str]:
+    """New ID of `old_sha` according to the rewrite map in `ref`, or None.
+
+    None when the map is missing, the commit is not listed, or filter-repo
+    dropped it (mapped to forty zeros).
+    """
+    shown = _git_local(repo, "show", f"{ref}:{HISTORY_REWRITE_MAP}")
+    if shown.returncode != 0 or not old_sha:
+        return None
+    key = hashlib.sha256(old_sha.strip().encode("ascii", "replace")).hexdigest()
+    for line in shown.stdout.split("\n"):
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == key:
+            return None if parts[1] == _ZERO_SHA else parts[1]
+    return None
+
+
+def _git_operation_in_progress(repo: str) -> Optional[str]:
+    """Name of an unfinished merge/rebase/cherry-pick/bisect, or None."""
+    git_dir = _git_local(repo, "rev-parse", "--absolute-git-dir").stdout.strip()
+    if not git_dir:
+        return "unbekannt (git-Verzeichnis nicht lesbar)"
+    for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"):
+        if os.path.exists(os.path.join(git_dir, marker)):
+            return marker
+    return None
+
+
+def recover_rewritten_history(repo: str, branch: str) -> Tuple[bool, str]:
+    """Move a server's checkout onto a branch whose history was rewritten on GitHub.
+
+    Why: the GitHub history of myodoo-docker was rewritten to remove data that
+    must not be public (git filter-repo, force-push). Every server's checkout
+    then holds the old commits, `git pull` with pull.ff=only fails for good,
+    and update_repository() used to keep the old state with a warning - the
+    server would never receive an update again.
+
+    The checkout is reset to origin/<branch> only when all of this holds:
+      - origin/<branch> is not simply ahead (then nothing was rewritten),
+      - HEAD is listed in the rewrite map on origin/<branch>, and its new ID
+        is part of origin/<branch>: the server sits exactly on a rewritten
+        upstream commit, so it has no commits of its own,
+      - HEAD is the branch itself (not detached, not another branch),
+      - no merge/rebase/cherry-pick/bisect is in progress,
+      - no tracked file is modified, none is hidden with skip-worktree or
+        assume-unchanged,
+      - no untracked or ignored file sits where origin/<branch> adds a file
+        (reset --hard would overwrite it without asking).
+    The old HEAD stays reachable under refs/getscripts/before-history-rewrite-<stamp>.
+
+    Returns:
+        (True, summary) after a reset; (False, reason) otherwise - reason is
+        empty when there was nothing to recover, a German operator hint when a
+        reset was refused.
+    """
+    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+    fetch = _run_git_network(f"git -C {shlex.quote(repo)} fetch origin {shlex.quote(refspec)}",
+                             capture_output=True)
+    if fetch.returncode != 0:
+        return False, ""
+    remote = f"origin/{branch}"
+    if _git_local(repo, "rev-parse", "--verify", "--quiet", remote).returncode != 0:
+        return False, ""
+    if _git_local(repo, "merge-base", "--is-ancestor", "HEAD", remote).returncode != 1:
+        # 0: the remote is ahead (fast-forward was possible), anything else: unknown state.
+        return False, ""
+
+    look = f"Ansehen: git -C {repo} log --oneline {remote}..HEAD"
+    old_head = _git_local(repo, "rev-parse", "HEAD").stdout.strip()
+    new_head = rewritten_commit_for(repo, remote, old_head)
+    if new_head is None:
+        if _git_local(repo, "cat-file", "-e", f"{remote}:{HISTORY_REWRITE_MAP}").returncode != 0:
+            return False, ""
+        return False, (f"Lokaler Stand weicht von GitHub ab und ist keinem umgeschriebenen Commit "
+                       f"zugeordnet (eigene Commits?) — nicht zurückgesetzt. {look}")
+    if _git_local(repo, "merge-base", "--is-ancestor", new_head, remote).returncode != 0:
+        return False, (f"Zuordnung zeigt auf {new_head[:9]}, der nicht zu {remote} gehört — "
+                       f"nicht zurückgesetzt. {look}")
+
+    refused = "Historie auf GitHub neu geschrieben, aber"
+    symbolic = _git_local(repo, "symbolic-ref", "-q", "HEAD").stdout.strip()
+    if symbolic != f"refs/heads/{branch}":
+        return False, f"{refused} ausgecheckt ist {symbolic or 'kein Branch'} statt {branch} — nicht zurückgesetzt."
+    operation = _git_operation_in_progress(repo)
+    if operation:
+        return False, f"{refused} eine git-Operation läuft noch ({operation}) — nicht zurückgesetzt."
+    dirty = _git_local(repo, "status", "--porcelain", "--untracked-files=no")
+    if dirty.returncode != 0 or dirty.stdout.strip():
+        return False, (f"{refused} versionierte Dateien sind lokal geändert — nicht zurückgesetzt. "
+                       f"Prüfen: git -C {repo} status")
+    flags = _git_local(repo, "ls-files", "-v")
+    hidden = [line[2:] for line in flags.stdout.split("\n") if line[:1].islower() or line[:1] == "S"]
+    if flags.returncode != 0 or hidden:
+        return False, (f"{refused} {len(hidden)} Datei(en) sind mit skip-worktree/assume-unchanged "
+                       f"versteckt — nicht zurückgesetzt. Prüfen: git -C {repo} ls-files -v")
+    added = _git_local(repo, "diff", "--name-only", "--no-renames", "--diff-filter=A", "HEAD", remote)
+    in_the_way = [path for path in added.stdout.split("\n")
+                  if path and os.path.lexists(os.path.join(repo, path))]
+    if added.returncode != 0 or in_the_way:
+        return False, (f"{refused} {len(in_the_way)} nicht versionierte Datei(en) liegen dort, wo GitHub "
+                       f"Dateien neu anlegt ({', '.join(in_the_way[:3])}) — nicht zurückgesetzt.")
+
+    backup_ref = f"refs/getscripts/before-history-rewrite-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    if _git_local(repo, "update-ref", backup_ref, old_head, "").returncode != 0:
+        return False, f"{refused} die Sicherung {backup_ref} ließ sich nicht anlegen — nicht zurückgesetzt."
+    reset = _git_local(repo, "reset", "--hard", "--quiet", remote)
+    if reset.returncode != 0:
+        return False, f"{refused} das Zurücksetzen schlug fehl: {reset.stderr.strip()}"
+    return True, (f"Historie auf GitHub bereinigt — lokaler Stand auf {remote} gesetzt "
+                  f"(alter Stand gesichert als {backup_ref})")
+
+
+def _report_new_commits_after_rewrite(repo: str, before: str, after: str, limit: int = 10) -> None:
+    """List what a rewrite-recovery actually brought in.
+
+    `git log before..after` would list every rewritten commit (hundreds). The
+    map gives the rewritten twin of `before`; only commits after it are new.
+    """
+    twin = rewritten_commit_for(repo, after, before)
+    if twin is None:
+        status("  Stand neu gesetzt (alte Historie ersetzt)")
+        return
+    listed = _git_local(repo, "log", "--format=%h %s", f"{twin}..{after}").stdout.strip().split("\n")
+    listed = [line for line in listed if line]
+    status(f"  {len(listed)} neue Commit(s) seit dem letzten Stand")
+    for line in listed[:limit]:
+        status(f"  {line}")
+    if len(listed) > limit:
+        status(f"  … und {len(listed) - limit} weitere")
+
+
 def update_repository(myodoo_docker: str, server_version: str) -> None:
     """Update or clone the myodoo-docker repository."""
     parent_dir = os.path.dirname(myodoo_docker)
@@ -4110,7 +4261,18 @@ def update_repository(myodoo_docker: str, server_version: str) -> None:
     else:
         before_pull = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         pull_result = _run_git_network("git pull", capture_output=True)
-        if pull_result.returncode != 0:
+        recovered, recovery_note = (False, "")
+        if pull_result.returncode not in (0, 124) and \
+                "fast-forward" in _decode_stream(pull_result.stderr).lower():
+            # The network works, the branches diverged: the history on GitHub
+            # may have been rewritten - see recover_rewritten_history().
+            recovered, recovery_note = recover_rewritten_history(myodoo_docker, server_version)
+        if recovered:
+            status(f"ℹ️  {recovery_note}")
+            after_pull = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        elif pull_result.returncode != 0:
+            if recovery_note:
+                status(f"⚠️  {recovery_note}")
             reason = (f"Zeitüberschreitung nach {GIT_NETWORK_TIMEOUT} s"
                       if pull_result.returncode == 124 else
                       f"Exit-Code {pull_result.returncode}")
@@ -4134,11 +4296,19 @@ def update_repository(myodoo_docker: str, server_version: str) -> None:
         status("Repository updated, new changes downloaded")
         # Kept on screen in lean mode: the commit subjects are what an operator
         # reads to know what this run actually brought in, and there are only
-        # ever a handful of them.
-        log_result = run_command("git --no-pager log --oneline --no-decorate HEAD@{1}..HEAD",
-                                 capture_output=True)
-        for line in _decode_stream(log_result.stdout).strip().splitlines():
-            status(f"  {line}")
+        # ever a handful of them. The range is before..after, not the reflog
+        # (HEAD@{1} is missing without a reflog and wrong after a reset). After
+        # a history rewrite the old HEAD is no ancestor of the new one and that
+        # range would list hundreds of rewritten commits - only the genuinely
+        # new ones are listed then; an unknown ancestry lists nothing.
+        ancestry = _git_local(myodoo_docker, "merge-base", "--is-ancestor", before_pull, after_pull).returncode
+        if ancestry == 1:
+            _report_new_commits_after_rewrite(myodoo_docker, before_pull, after_pull)
+        elif ancestry == 0:
+            log_result = run_command(f"git --no-pager log --oneline --no-decorate {before_pull}..{after_pull}",
+                                     capture_output=True)
+            for line in _decode_stream(log_result.stdout).strip().splitlines():
+                status(f"  {line}")
         _REPO_PULL_STATE["reported"] = True
 
     # Clean pyc files

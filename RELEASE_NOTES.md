@@ -1,5 +1,49 @@
 # Release Notes
 
+## Add: servers follow a rewritten history on GitHub instead of freezing (05.12.2026)
+
+*getScripts.py 9.43.0 · tests/test_getscripts_history_rewrite.py · docs/COMPONENTS.md*
+
+The history of this repository on GitHub is about to be rewritten, to remove data
+that must not be public. Every server's checkout then holds the old commits.
+`git pull` with `pull.ff=only` fails for good, and until now `update_repository()`
+kept the old state with a warning. The server would never have received another
+update.
+
+### Added
+
+- **`recover_rewritten_history()`**: runs when the pull fails because the branches
+  diverged. A timeout or a network error never triggers it. It fetches
+  `origin/<branch>` with an explicit force refspec and resets the checkout onto it
+  only when all of the following hold:
+  - The server's HEAD is listed in `history-rewrite.map` on the new branch, and its
+    new ID belongs to that branch. The server then sits exactly on a rewritten
+    upstream commit and has no commits of its own. The map is written at rewrite
+    time from git filter-repo's commit map, one line
+    `<sha256 of the old commit ID> <new commit ID>` per rewritten commit. The old IDs
+    are hashed so the file is no index of the removed commits.
+  - HEAD is the branch itself, neither detached nor another branch.
+  - No merge, rebase, cherry-pick or bisect is unfinished.
+  - No tracked file is modified, and none is hidden with skip-worktree or
+    assume-unchanged.
+  - No untracked or ignored file sits where the new branch adds a file.
+
+  The old HEAD stays reachable under `refs/getscripts/before-history-rewrite-<stamp>`.
+  Without a map nothing is reset and nothing is claimed.
+- **A refused reset keeps the old warning and adds one line with the reason** and the
+  command to look at it.
+- **The "Repository updated" list reads `before..after` instead of the reflog
+  (`HEAD@{1}`)**, which is missing without a reflog and wrong after a reset. After a
+  rewrite it lists only the commits that follow the rewritten twin of the old HEAD.
+
+### Note
+
+The rewrite on GitHub happens only after the servers run 9.43.0. A server still on an
+older getScripts freezes at its current state and keeps working. To put it back on
+track by hand, first check `git -C ~/myodoo-docker status` for local changes, then run
+`git -C ~/myodoo-docker fetch origin; and git -C ~/myodoo-docker reset --hard
+origin/2026`.
+
 ## Change: reference Dockerfiles start from the base images of 05.12.2026 (05.12.2026)
 
 *Dockerfiles/v16-odoo/Dockerfile · Dockerfiles/v18-odoo/Dockerfile ·

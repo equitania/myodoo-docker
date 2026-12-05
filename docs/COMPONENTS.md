@@ -11,9 +11,10 @@ in this repository, stay in `CLAUDE.md`.
 
 ### Key Components
 
-#### 1. getScripts.py (v9.41.0)
+#### 1. getScripts.py (v9.43.0)
 - **Purpose**: Main installation and update script
 - **Features**:
+  - **Follows a rewritten history on GitHub** (v9.43.0, 05.12.2026): `recover_rewritten_history()` runs when `git pull` fails because the branches diverged (stderr names a fast-forward; timeouts and network errors never trigger it). It fetches `origin/<branch>` with `+refs/heads/<b>:refs/remotes/origin/<b>` and resets onto it only when HEAD is listed in `history-rewrite.map` on that branch (`<sha256(old ID)> <new ID>`, written at rewrite time from filter-repo's commit-map by `~/.claude/scripts/history_rewrite_map.py`; forty zeros = dropped) and the new ID is part of the branch, HEAD is `refs/heads/<branch>`, no merge/rebase/cherry-pick/bisect is unfinished, nothing tracked is modified or hidden with skip-worktree/assume-unchanged, and no untracked/ignored file sits where the branch adds one. Old HEAD kept as `refs/getscripts/before-history-rewrite-<stamp>`. No map → no reset, no claim. A refused reset keeps the old warning plus the reason. The commit list now reads `before..after` instead of `HEAD@{1}..HEAD`, and after a rewrite only what follows the old HEAD's rewritten twin
   - **Leaves an SCCS-managed shell configuration alone** (v9.41.0, 19.11.2026): `sccs_manages()` skips `copy_fish_configuration()` / `copy_starship_configuration()` when the target home is not owned by root and holds `~/.config/sccs/config.yaml` (unless `fish_config` / `starship_config` say `enabled: false`); install summary `fish config: skipped`. Before, `ups` overwrote same-named conf.d files and pruned every other `NN-name.fish` in a developer's account. `/root` always gets the ownERP configuration
   - **Delivers `ownerp_pg_update.py`** (v9.39.0, 18.11.2026): in the `copy_scripts()` list and in `RESTRICTED_DOCKER_SCRIPTS`; fish alias `pgup` (`33-aliases-backup.fish`) and a row in the login overview
   - **Delivers `ownerp_sizing.py`** (v9.38.0, 09.11.2026): in the `copy_scripts()` list and in `RESTRICTED_DOCKER_SCRIPTS` (restricted Docker tier); fish alias `dosize` (`33-aliases-backup.fish` 2.1.0) and a row in the login overview
