@@ -1,5 +1,37 @@
 # Release Notes
 
+## Change: reference Dockerfiles start from the base images of 05.12.2026 (05.12.2026)
+
+*Dockerfiles/v16-odoo/Dockerfile · Dockerfiles/v18-odoo/Dockerfile ·
+Dockerfiles/v19-odoo/Dockerfile*
+
+The three base images were rebuilt today for `eq-chatbot-core` 4.3.4 and for
+security fixes in pinned packages. Python stays on 3.13.18 / 3.12.16.
+
+### Changed
+
+- **v19:** `myodoo/prepare-v19:26.12.05-3.13.18` (was `26.11.24-3.13.18`).
+- **v18:** `myodoo/prepare-v18:26.12.05-3.13.18` (was `26.11.24-3.13.18`).
+- **v16:** `myodoo/prepare-v16:26.12.05-3.12.16` (was `26.11.24-3.12.16`).
+
+Pillow 12.3.0 -> 13.0.0 in all three (43 advisories, 5 of them critical; the v16
+image already carried 13.0.0 because pdfplumber pulled it in), pypdf 6.19.0 ->
+6.21.4 on v18/v19 (18 denial-of-service advisories), oauthlib 4.0.0 -> 4.0.1.
+`deepl` is held below 2.0 on v16/v18: 2.0.0 removed `deepl.Translator`, which the
+DeepL translation modules use. `eq-chatbot-core` 4.3.4 imports PyMuPDF under its
+current name, which silences a deprecation warning on every start.
+
+Checked in each new image: `eq-chatbot-core` 4.3.4, Pillow 13.0.0, imports of the
+chatbot, document, PDF, LDAP and PostgreSQL libraries, a rendered QR code, the
+DeepL class (v16/v18) and `wkhtmltopdf`. Odoo's image, PDF and barcode tests ran
+green against Pillow 13 and pypdf 6.21.4 on v18 and v19.
+
+### Note
+
+On a running server `check_dockerimage_odoo.py` sets the `FROM` line from the
+release file at every `doup`, so these lines only serve new installations.
+Existing servers receive the new base image once the release names it.
+
 ## Fix: a new server's first test playbook, first doup and PostgreSQL deploy without a terminal (27.11.2026)
 
 *Dockerfiles/playbooks/generate.py 1.7.0 · scripts/update_docker_odoo.py 5.29.0 ·

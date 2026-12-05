@@ -1,4 +1,4 @@
-FROM myodoo/prepare-v18:26.11.24-3.13.18
+FROM myodoo/prepare-v18:26.12.05-3.13.18
 LABEL maintainer=info@ownerp.com
 # Mit diesem Skript überprüft das passende Dockerimage gemäß des Releasefiles
 # Date 17.03.2026 - Added HEALTHCHECK directive
@@ -7,6 +7,7 @@ LABEL maintainer=info@ownerp.com
 # Date 07.10.2026 - odoo user pinned to UID/GID 8069
 # Date 13.10.2026 - Base image 26.10.13-3.13.16: eq-chatbot-core>=4.3.0, Python 3.13.16
 # Date 24.11.2026 - Base image 26.11.24-3.13.18: Python 3.13.18 (security releases 3.13.17/18), eq-chatbot-core 4.3.2
+# Date 05.12.2026 - Base image 26.12.05-3.13.18: Pillow 13.0.0, pypdf 6.21.4, oauthlib 4.0.1, deepl<2, eq-chatbot-core 4.3.4 (security fixes)
 
 # create the odoo user with a fixed UID/GID: 8069 on every server, so the
 # data volume carries the same owner everywhere. Unpinned, adduser took the
