@@ -100,8 +100,12 @@ Was dabei gilt:
   Datenbank-Schritt ist kürzer.
 - Odoo aktualisiert Module, die von einem genannten Modul abhängen, mit.
 - Ein Modul, das nicht installiert ist, überspringt Odoo bei `--modules` ohne
-  Meldung. Dafür ist `--install` da. Umgekehrt lässt `--install` ein Modul, das
-  schon installiert ist, unverändert; aktualisiert wird es nur mit `--modules`.
+  Meldung. Dafür ist `--install` da.
+- `--install` nur für Module, die noch nicht installiert sind. Odoo 16 und 18
+  laden ein schon installiertes Modul, das hier genannt wird, im Init-Modus neu;
+  dabei können Datensätze überschrieben werden, die als `noupdate` geschützt sind
+  (Odoo 19 ignoriert es). Ein installiertes Modul wird mit `--modules`
+  aktualisiert.
 - Ein unbekannter Modulname (Tippfehler) lässt den Lauf scheitern: Odoo meldet
   `invalid module names, ignored` und hätte sonst „ok“ gesagt.
 - Der Container-Einstieg `bin/boot` muss die Auswahl kennen (2.6.0 bei v16/v18,
@@ -449,8 +453,11 @@ What applies:
   step is shorter.
 - Odoo also updates the modules that depend on a named one.
 - A module that is not installed is skipped by Odoo under `--modules` without
-  a message. That is what `--install` is for. The other way round, `--install`
-  leaves a module that is already installed as it is; only `--modules` updates it.
+  a message. That is what `--install` is for.
+- Use `--install` only for modules that are not installed yet. Odoo 16 and 18
+  reload an installed module named there in init mode, which can overwrite
+  records protected as `noupdate` (Odoo 19 ignores it). An installed module is
+  updated with `--modules`.
 - An unknown module name (a typo) fails the run: Odoo logs `invalid module
   names, ignored` and would otherwise have reported "ok".
 - The container entrypoint `bin/boot` must know the selection (2.6.0 for

@@ -153,7 +153,8 @@ Runtime only, never written to the YAML. Needs `-s` and type F or N (type M or n
 before anything is touched). Names: letters, digits, `_`; `--install all` is refused. The image is
 still rebuilt and the container swapped. Odoo also updates modules depending on a named one; a
 module that is not installed is skipped by `-u` without a message — use `--install`; `-i` on an
-already installed module does nothing either — use `--modules`. An unknown
+already installed module reloads it in init mode on Odoo 16/18 (can overwrite noupdate records;
+Odoo 19 ignores it) — never `--install` an installed module, use `--modules`. An unknown
 name (`invalid module names, ignored`) fails the run. Needs bin/boot ≥ 2.6.0 (v16/v18) / 2.9.0
 (v19), synced by doup itself; an image with an older boot updates everything — WARNING, or ERROR
 when modules were to be installed. Not related to the YAML key `install_modules` (test-restore

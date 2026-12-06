@@ -1,5 +1,20 @@
 # Release Notes
 
+## Fix: `doup --install` is only for modules that are not installed yet (06.12.2026)
+
+*scripts/update_docker_odoo.py 5.30.1 — help text and documentation only*
+
+### Fixed
+
+- **The documentation of `--install` claimed that an already installed module
+  is left untouched.** That holds for Odoo 19 only. Odoo 16 and 18 mark every
+  module named in `-i` for initialisation, installed or not, and reload it in
+  init mode; that can overwrite records protected as `noupdate`. The `--help`
+  text, `docs/usage/04-updates.md`, `usage/AGENT.md` and the entry below now
+  say: use `--install` only for modules that are not installed yet, and
+  `--modules` for installed ones. doup does not check the installed state
+  itself.
+
 ## Add: doup updates or installs single modules instead of "update all" (06.12.2026)
 
 *scripts/update_docker_odoo.py 5.30.0 · Dockerfiles/v16-odoo, v18-odoo/bin/boot 2.6.0 ·
@@ -37,7 +52,9 @@ Without the new flags the `docker run` commands are byte-identical to 5.29.0.
 The image is still rebuilt and the container swapped; only the database step
 gets shorter. Odoo also updates modules that depend on a named one, and skips a
 named module that is not installed without a message — `--install` is the flag
-for that. `--install` in turn leaves an already installed module untouched.
+for that. `--install` is only for modules that are not installed yet: Odoo 16
+and 18 reload an installed module named there in init mode, which can overwrite
+records protected as `noupdate` (Odoo 19 ignores it).
 
 ## Fix: the getScripts output tests pass under pytest too (06.12.2026)
 

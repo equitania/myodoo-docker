@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # This script performs an update of an Odoo database in a Docker container
-# Version 5.30.0
+# Version 5.30.1
 # Date 27.11.2026
 ##############################################################################
 #
@@ -77,7 +77,7 @@ logger = logging.getLogger(__name__)
 # Kept in sync with the header comment above. Printed at the start of every run
 # so a pasted log says which version produced it — the single most common
 # question when a report comes back from a server.
-SCRIPT_VERSION = "5.30.0"
+SCRIPT_VERSION = "5.30.1"
 SCRIPT_DATE = "06.12.2026"
 
 # Set by --no-cache. A module-level flag rather than another parameter through
@@ -1056,9 +1056,10 @@ Note: Container DNS is inherited from the host - Docker copies /etc/resolv.conf
                         help='Install these modules (Odoo -i). Repeatable, '
                              'comma-separated. Without --modules nothing else is '
                              'updated; add "--modules all" to update everything '
-                             'as well. A module that is already installed is left '
-                             'as it is - use --modules to update it. Needs -s and '
-                             'type F or N.')
+                             'as well. Only for modules that are not installed yet: '
+                             'Odoo 16/18 reload an installed module named here in '
+                             'init mode, which can overwrite noupdate records '
+                             '(Odoo 19 ignores it). Needs -s and type F or N.')
 
     parser.add_argument('--comment', metavar='TEXT',
                         help='Recorded in the run log header and the run history')
