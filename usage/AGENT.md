@@ -152,10 +152,12 @@ python3 ~/update_docker_odoo.py -s live-odoo --modules all --install eq_new   # 
 Runtime only, never written to the YAML. Needs `-s` and type F or N (type M or no `-s` → exit 1
 before anything is touched). Names: letters, digits, `_`; `--install all` is refused. The image is
 still rebuilt and the container swapped. Odoo also updates modules depending on a named one; a
-module that is not installed is skipped by `-u` without a message — use `--install`; `-i` on an
-already installed module reloads it in init mode on Odoo 16/18 (can overwrite noupdate records;
-Odoo 19 ignores it) — never `--install` an installed module, use `--modules`. An unknown
-name (`invalid module names, ignored`) fails the run. Needs bin/boot ≥ 2.6.0 (v16/v18) / 2.9.0
+Since 5.31.0 doup reads the states from `ir_module_module` through the new image before anything is
+stopped and exits 1 (old container untouched) when a `--modules` name is not installed/unknown, or an
+`--install` name is already installed/`to upgrade`/`to remove` (Odoo 16/18 would reload it in init
+mode and can overwrite noupdate records). Unknown names are allowed for `--install` (new module);
+a typo there fails the run in Odoo (`invalid module names, ignored`). Probe failure (DB unreachable)
+also exits 1. Needs bin/boot ≥ 2.6.0 (v16/v18) / 2.9.0
 (v19), synced by doup itself; an image with an older boot updates everything — WARNING, or ERROR
 when modules were to be installed. Not related to the YAML key `install_modules` (test-restore
 playbooks only).

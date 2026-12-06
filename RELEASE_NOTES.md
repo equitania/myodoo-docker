@@ -1,5 +1,38 @@
 # Release Notes
 
+## Add: doup checks the module states before `--modules` / `--install` (06.12.2026)
+
+*scripts/update_docker_odoo.py 5.31.0*
+
+### Added
+
+- **A module selection that does not fit the database is refused before
+  anything is stopped.** Odoo gives no warning in two cases: `-u` on a module
+  that is not installed does nothing, and `-i` on an installed module reloads it
+  in init mode on Odoo 16 and 18, which can overwrite records protected as
+  `noupdate`. doup now reads the named modules' states from `ir_module_module`
+  first and stops when
+  - a module passed to `--modules` is not installed, or the database does not
+    know it (a typo, or a new module that needs `--install`);
+  - a module passed to `--install` is already installed (also `to upgrade` or
+    `to remove`). The rule is the same on Odoo 19, where a second `-i` is
+    harmless but pointless.
+
+  A name the database does not know yet is accepted for `--install`: a new
+  module enters the module list only during the update. A misspelt one still
+  fails the run there (`invalid module names, ignored`).
+- **How it asks.** The freshly built image is started once with the instance's
+  own volume flags, so it reaches the database the same way the update will,
+  and a short Python script reads the states through `psycopg2`. It runs after
+  the image check and before the new image is tagged: the old container is
+  still running, and a refusal leaves the server exactly as it was. No `--name`,
+  no `-p`, and the password travels only as `-e PGPASSWORD`, also for instances
+  with `db_password_via_env: false`. `--modules all` alone asks nothing.
+- **No answer counts as a refusal.** If the image does not start, the database
+  cannot be reached or the answer cannot be read, doup stops and names the
+  cause. With `--install` at stake, "could not check" must not pass for
+  "checked". Each selection run takes one short container start longer.
+
 ## Fix: `doup --install` is only for modules that are not installed yet (06.12.2026)
 
 *scripts/update_docker_odoo.py 5.30.1 — help text and documentation only*

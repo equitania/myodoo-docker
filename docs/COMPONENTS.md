@@ -357,7 +357,7 @@ in this repository, stay in `CLAUDE.md`.
   - Automated restart management
   - Module updates for Odoo
 
-#### 4. update_docker_odoo.py (v5.30.1)
+#### 4. update_docker_odoo.py (v5.31.0)
 - **Purpose**: Automated Docker container updates for v16+ Odoo instances
   (image rebuild, container re-creation, module update), driven by
   `docker2update.yaml`
@@ -376,6 +376,17 @@ in this repository, stay in `CLAUDE.md`.
   names, ignored` fails the run; an image whose `bin/boot` does not print
   `module selection:` updated everything - WARNING, ERROR when modules were to
   be installed. Recorded in the run log header and as `modules` in the history
+- **Module states checked first** (v5.31.0, 06.12.2026): with a selection,
+  `check_module_states()` starts the verified candidate image once (instance
+  volume flags, `--entrypoint python3`, no `--name`/`-p`, password only as
+  `-e PGPASSWORD`) and reads `ir_module_module` via psycopg2
+  (`MODULE_STATES_PROBE`, answer line `MODULE_STATES {json}`). Runs after
+  `verify_built_image()` and before `promote_candidate_image()`, so a refusal
+  discards the candidate and leaves the old container running.
+  `module_state_refusals()`: `--modules` needs `installed`/`to upgrade`;
+  `--install` refuses `installed`/`to upgrade`/`to remove` (Odoo 16/18 would
+  re-init it and can overwrite noupdate records) and accepts unknown names (new
+  module). No readable answer = refusal. `--modules all` alone asks nothing
 - **First run without errors** (v5.29.0, 27.11.2026): when Docker says the
   container does not exist (`docker container inspect` → "No such container"),
   the `stop`/`remove` steps print `skipped (no container yet - first run)`

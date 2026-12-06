@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # This script performs an update of an Odoo database in a Docker container
-# Version 5.30.1
-# Date 27.11.2026
+# Version 5.31.0
+# Date 06.12.2026
 ##############################################################################
 #
 #    Shell Script for Odoo, Open Source Management Solution
@@ -29,6 +29,7 @@ import time
 import yaml
 import json
 import atexit
+import shlex
 import shutil
 import platform
 import logging
@@ -77,7 +78,7 @@ logger = logging.getLogger(__name__)
 # Kept in sync with the header comment above. Printed at the start of every run
 # so a pasted log says which version produced it — the single most common
 # question when a report comes back from a server.
-SCRIPT_VERSION = "5.30.1"
+SCRIPT_VERSION = "5.31.0"
 SCRIPT_DATE = "06.12.2026"
 
 # Set by --no-cache. A module-level flag rather than another parameter through
@@ -1049,17 +1050,19 @@ Note: Container DNS is inherited from the host - Docker copies /etc/resolv.conf
                              'list; "all" is the full update. Needs -s and a type '
                              'that updates the database (F or N). The image is '
                              'still rebuilt; modules that depend on a named one are '
-                             'updated with it; a module that is not installed is '
-                             'skipped by Odoo without a message - use --install.')
+                             'updated with it. Before anything is stopped the '
+                             'database is asked: a module that is not installed '
+                             'is refused (Odoo would skip it silently) - use '
+                             '--install.')
 
     parser.add_argument('--install', action='append', metavar='NAMES',
                         help='Install these modules (Odoo -i). Repeatable, '
                              'comma-separated. Without --modules nothing else is '
                              'updated; add "--modules all" to update everything '
-                             'as well. Only for modules that are not installed yet: '
-                             'Odoo 16/18 reload an installed module named here in '
-                             'init mode, which can overwrite noupdate records '
-                             '(Odoo 19 ignores it). Needs -s and type F or N.')
+                             'as well. A module that is already installed is '
+                             'refused before anything is stopped (Odoo 16/18 '
+                             'would reload it in init mode, which can overwrite '
+                             'noupdate records). Needs -s and type F or N.')
 
     parser.add_argument('--comment', metavar='TEXT',
                         help='Recorded in the run log header and the run history')
@@ -1156,6 +1159,148 @@ def check_module_selection_confirmed(output):
     if install:
         return 'ERROR', base + " and NOTHING was installed: " + ",".join(install)
     return 'WARNING', base
+
+
+# Odoo reacts to a module in the wrong state without a word: '-u' on a module
+# that is not installed does nothing, and '-i' on an installed one reloads it in
+# init mode on Odoo 16/18 (graph.py takes the init flag from the command line),
+# which can overwrite records marked noupdate. Odoo 19 ignores the latter, but
+# the rule is the same everywhere because it is the same mistake.
+MODULE_STATES_PREFIX = "MODULE_STATES "
+MODULE_STATES_UPDATABLE = ("installed", "to upgrade")
+MODULE_STATES_INSTALLED = ("installed", "to upgrade", "to remove")
+
+# Runs inside the freshly built image with the instance's own volume flags, so
+# it reaches the database the same way the update will (network, --add-host,
+# DNS). Connection values come from the environment and the password from
+# PGPASSWORD, which libpq reads by itself; nothing secret is on the command line.
+# No single quote in it: the command wraps it in single quotes.
+MODULE_STATES_PROBE = (
+    'import json, os, psycopg2; '
+    'c = psycopg2.connect(host=os.environ["PROBE_DB_HOST"], '
+    'user=os.environ["PROBE_DB_USER"], dbname=os.environ["PROBE_DB_NAME"], '
+    'connect_timeout=20); '
+    'r = c.cursor(); '
+    'r.execute("SELECT name, state FROM ir_module_module WHERE name = ANY(%s)", '
+    '(os.environ["PROBE_MODULES"].split(","),)); '
+    f'print("{MODULE_STATES_PREFIX}" + json.dumps(dict(r.fetchall())))')
+
+MODULE_CHECK_KEPT_ADVICE = (
+    "    '{container}' was not touched: the instance keeps running on its\n"
+    "    previous image and its database was NOT updated."
+)
+
+
+def module_names_to_check(selection):
+    """Every named module of a selection - 'all' is not a module and not checked."""
+    if selection is None:
+        return []
+    update, install = selection
+    names = []
+    for name in list(update) + list(install):
+        if name != "all" and name not in names:
+            names.append(name)
+    return names
+
+
+def module_states_command(image, volume, db_host, db_user, db_name, names):
+    """The docker run that reads the modules' states from the database.
+
+    No --name and no -p: the old container still runs and holds both.
+    """
+    env_args = " ".join(
+        f"-e {key}={shlex.quote(value)}" for key, value in (
+            ("PROBE_DB_HOST", db_host), ("PROBE_DB_USER", db_user),
+            ("PROBE_DB_NAME", db_name), ("PROBE_MODULES", ",".join(names))))
+    volume_part = f"{volume} " if (volume or "").strip() else ""
+    return (f"docker run --rm -e PGPASSWORD {env_args} {volume_part}"
+            f"--entrypoint python3 {image} -c '{MODULE_STATES_PROBE}'")
+
+
+def parse_module_states(output):
+    """Return (states, problem) from the probe's output.
+
+    states is a dict name -> state; a module the database does not know is
+    simply absent. problem is set whenever the output gives no clear answer.
+    """
+    for line in reversed((output or "").splitlines()):
+        line = line.strip()
+        if line.startswith(MODULE_STATES_PREFIX):
+            try:
+                states = json.loads(line[len(MODULE_STATES_PREFIX):])
+            except ValueError:
+                break
+            if isinstance(states, dict):
+                return states, None
+            break
+    tail = [line.strip() for line in (output or "").splitlines() if line.strip()]
+    reason = tail[-1] if tail else "no output"
+    return None, f"could not read the module states from the database ({reason})"
+
+
+def module_state_refusals(selection, states):
+    """Return one line per module whose state does not fit the flag it was given.
+
+    --modules needs an installed module: Odoo skips '-u' on anything else
+    without a message. --install refuses an installed one. A name the database
+    does not know yet is fine for --install - a new module enters the module
+    list only during the update itself; a misspelt one still fails the run there
+    ('invalid module names, ignored').
+    """
+    if selection is None:
+        return []
+    update, install = selection
+    refusals = []
+    for name in update:
+        if name == "all":
+            continue
+        state = states.get(name)
+        if state in MODULE_STATES_UPDATABLE:
+            continue
+        if state is None:
+            refusals.append(
+                f"--modules {name}: the database does not know this module - "
+                f"misspelt, or new (then: --install {name})")
+        else:
+            refusals.append(
+                f"--modules {name}: it is '{state}', not installed - Odoo would "
+                f"skip it without a word (to install it: --install {name})")
+    for name in install:
+        state = states.get(name)
+        if state in MODULE_STATES_INSTALLED:
+            refusals.append(
+                f"--install {name}: it is already '{state}' - installing it again "
+                "can overwrite records Odoo marks noupdate on Odoo 16/18 "
+                f"(to update it: --modules {name})")
+    return refusals
+
+
+def check_module_states(image, volume, db_host, db_user, db_password, db_name):
+    """Check the selected modules' states before anything is stopped.
+
+    Returns None when the selection fits the database, else the message to
+    stop with. Not knowing counts as a refusal: with --install at stake,
+    'could not check' must never pass for 'checked'.
+    """
+    names = module_names_to_check(MODULE_SELECTION)
+    if not names:
+        return None
+    success, output, *_ = run_command(
+        module_states_command(image, volume, db_host, db_user, db_name, names),
+        show_output=False, filter_output=True, timeout=180,
+        env={"PGPASSWORD": db_password or ""})
+    states, problem = parse_module_states(output)
+    if states is None:
+        if not success:
+            problem += " - the image or the database could not be reached"
+        return (f"Module check for database {db_name} failed: {problem}.\n"
+                "    Nothing was changed. Without the check, a module could be "
+                "installed twice or skipped silently.")
+    refusals = module_state_refusals(MODULE_SELECTION, states)
+    if not refusals:
+        return None
+    return (f"Module selection does not fit database {db_name}:\n"
+            + "\n".join(f"    {line}" for line in refusals))
 
 
 def run_command(command, show_output=True, filter_output=False, show_progress=False,
@@ -2990,6 +3135,28 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
         except:
             pass
         return False, total_info, total_warnings, total_errors
+
+    # --modules / --install: read the modules' states from the database through
+    # the new image while the old container still runs. A selection that does
+    # not fit stops here, before anything is tagged, stopped or removed.
+    if module_names_to_check(MODULE_SELECTION):
+        started = time.time()
+        problem = check_module_states(candidate, volume, db_host, db_user,
+                                      db_password, db_name)
+        print_step("check module states", "FAILED" if problem else "ok",
+                   time.time() - started)
+        if problem:
+            total_errors += 1
+            discard_candidate_image(candidate)
+            note_issue("ERROR", problem)
+            logger.error(problem)
+            print(f"{CR}    {problem}")
+            print(MODULE_CHECK_KEPT_ADVICE.format(container=container_name))
+            try:
+                os.chdir(original_dir)
+            except Exception:
+                pass
+            return False, total_info, total_warnings, total_errors
 
     # The candidate is usable: it becomes {image}:latest. The old container
     # keeps running meanwhile - it references its image by ID, not by tag -

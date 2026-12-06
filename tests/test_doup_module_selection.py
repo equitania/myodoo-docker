@@ -187,6 +187,195 @@ class JudgementTest(SelectionGlobalReset):
         self.assertIsNone(udo.check_module_selection_confirmed(""))
 
 
+class ModuleStateRulesTest(unittest.TestCase):
+    STATES = {"eq_done": "installed", "eq_pending": "to upgrade",
+              "eq_going": "to remove", "eq_off": "uninstalled",
+              "eq_queued": "to install", "eq_broken": "uninstallable"}
+
+    def refusals(self, update, install):
+        return udo.module_state_refusals((update, install), self.STATES)
+
+    def test_updating_installed_modules_is_fine(self):
+        self.assertEqual(self.refusals(["eq_done", "eq_pending"], []), [])
+
+    def test_all_is_never_checked(self):
+        self.assertEqual(self.refusals(["all"], []), [])
+        self.assertEqual(udo.module_names_to_check((["all"], ["eq_new"])), ["eq_new"])
+
+    def test_updating_a_module_that_is_not_installed_is_refused(self):
+        for name in ("eq_off", "eq_queued", "eq_going", "eq_broken"):
+            with self.subTest(name=name):
+                lines = self.refusals([name], [])
+                self.assertEqual(len(lines), 1)
+                self.assertIn(f"--install {name}", lines[0])
+
+    def test_updating_an_unknown_module_is_refused(self):
+        lines = self.refusals(["eq_stokc"], [])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("does not know", lines[0])
+
+    def test_installing_an_installed_module_is_refused(self):
+        for name in ("eq_done", "eq_pending", "eq_going"):
+            with self.subTest(name=name):
+                lines = self.refusals([], [name])
+                self.assertEqual(len(lines), 1)
+                self.assertIn(f"--modules {name}", lines[0])
+                self.assertIn("noupdate", lines[0])
+
+    def test_installing_a_new_or_uninstalled_module_is_fine(self):
+        # a new module enters ir_module_module only during the update; a stale
+        # 'uninstallable' may be cured by the new image's addons path
+        self.assertEqual(self.refusals([], ["eq_brand_new", "eq_off", "eq_queued",
+                                            "eq_broken"]), [])
+
+    def test_every_misfit_is_named(self):
+        self.assertEqual(len(self.refusals(["eq_off", "eq_x"], ["eq_done"])), 3)
+
+    def test_no_selection_no_refusal(self):
+        self.assertEqual(udo.module_state_refusals(None, {}), [])
+        self.assertEqual(udo.module_names_to_check(None), [])
+
+
+class ParseModuleStatesTest(unittest.TestCase):
+    def test_the_answer_line_is_read(self):
+        output = 'some noise\nMODULE_STATES {"eq_a": "installed"}\n'
+        self.assertEqual(udo.parse_module_states(output), ({"eq_a": "installed"}, None))
+
+    def test_an_empty_answer_means_no_module_is_known(self):
+        self.assertEqual(udo.parse_module_states("MODULE_STATES {}"), ({}, None))
+
+    def test_no_answer_is_a_problem_naming_the_last_line(self):
+        output = ("Traceback (most recent call last):\n"
+                  "psycopg2.OperationalError: connection to server failed\n")
+        states, problem = udo.parse_module_states(output)
+        self.assertIsNone(states)
+        self.assertIn("OperationalError", problem)
+
+    def test_broken_or_odd_json_is_a_problem(self):
+        for output in ("MODULE_STATES {broken", "MODULE_STATES []", ""):
+            with self.subTest(output=output):
+                self.assertIsNone(udo.parse_module_states(output)[0])
+
+
+class ModuleStatesCommandTest(unittest.TestCase):
+    def command(self, volume="--network odoo-net -v live:/opt/odoo/data"):
+        return udo.module_states_command("myodoo:doup-candidate", volume,
+                                         "db", "ownerp", "live_db", ["eq_a", "eq_b"])
+
+    def test_it_neither_names_the_container_nor_publishes_a_port(self):
+        command = self.command()
+        self.assertNotIn("--name", command)
+        self.assertNotIn(" -p ", command)
+
+    def test_it_uses_the_instances_volume_flags_and_the_candidate(self):
+        command = self.command()
+        self.assertIn("--network odoo-net -v live:/opt/odoo/data", command)
+        self.assertIn("--entrypoint python3 myodoo:doup-candidate -c", command)
+
+    def test_the_password_travels_only_by_name(self):
+        command = self.command()
+        self.assertIn("-e PGPASSWORD ", command)
+        self.assertNotIn("PGPASSWORD=", command)
+
+    def test_the_names_and_the_database_are_passed_as_environment(self):
+        command = self.command()
+        self.assertIn("-e PROBE_MODULES=eq_a,eq_b", command)
+        self.assertIn("-e PROBE_DB_NAME=live_db", command)
+
+    def test_no_volume(self):
+        self.assertIn("-e PROBE_MODULES=eq_a,eq_b --entrypoint", self.command(volume=""))
+
+    def test_the_probe_survives_single_quoting(self):
+        # the command wraps the script in single quotes for the shell
+        self.assertNotIn("'", udo.MODULE_STATES_PROBE)
+        script = self.command().split(" -c ", 1)[1]
+        self.assertEqual(script, f"'{udo.MODULE_STATES_PROBE}'")
+
+    def test_odd_values_reach_the_container_as_one_word_each(self):
+        import shlex
+        command = udo.module_states_command(
+            "img", "", "db host", "own'erp", "live db;rm", ["eq_a"])
+        words = shlex.split(command)
+        self.assertIn("PROBE_DB_HOST=db host", words)
+        self.assertIn("PROBE_DB_USER=own'erp", words)
+        self.assertIn("PROBE_DB_NAME=live db;rm", words)
+        self.assertEqual(words[-1], udo.MODULE_STATES_PROBE)
+        self.assertEqual(words[-2], "-c")
+
+    def test_the_probe_is_valid_python(self):
+        compile(udo.MODULE_STATES_PROBE, "<probe>", "exec")
+
+
+class CheckModuleStatesTest(SelectionGlobalReset):
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.answer = (True, 'MODULE_STATES {"eq_a": "installed"}', 0, 0, 0)
+        original = udo.run_command
+
+        def fake(command, **kwargs):
+            self.calls.append((command, kwargs))
+            return self.answer
+        udo.run_command = fake
+        self.addCleanup(setattr, udo, "run_command", original)
+
+    def check(self):
+        return udo.check_module_states("img:doup-candidate", "", "db", "ownerp",
+                                       "s3cret", "live_db")
+
+    def test_a_fitting_selection_passes(self):
+        udo.MODULE_SELECTION = (["eq_a"], [])
+        self.assertIsNone(self.check())
+        command, kwargs = self.calls[0]
+        self.assertEqual(kwargs["env"], {"PGPASSWORD": "s3cret"})
+        self.assertNotIn("s3cret", command)
+
+    def test_installing_an_installed_module_stops_the_run(self):
+        udo.MODULE_SELECTION = ([], ["eq_a"])
+        problem = self.check()
+        self.assertIn("--install eq_a", problem)
+        self.assertIn("live_db", problem)
+
+    def test_no_answer_stops_the_run(self):
+        udo.MODULE_SELECTION = ([], ["eq_new"])
+        self.answer = (False, "psycopg2.OperationalError: could not connect", 0, 0, 1)
+        problem = self.check()
+        self.assertIn("could not read", problem)
+        self.assertIn("could not connect", problem)
+
+    def test_only_all_asks_nothing(self):
+        udo.MODULE_SELECTION = (["all"], [])
+        self.assertIsNone(self.check())
+        self.assertEqual(self.calls, [])
+
+
+class ModuleCheckPlacementTest(unittest.TestCase):
+    """The check sits after the image probe and before anything changes."""
+
+    def test_order_in_the_update_run(self):
+        with open(udo.__file__, encoding="utf8") as handle:
+            source = handle.read()
+        body = source[source.index("def _process_container"):]
+        verify = body.index("verify_built_image(candidate)")
+        check = body.index("check_module_states(candidate")
+        promote = body.index("promote_candidate_image(candidate, image)")
+        stop = body.index('f"docker stop {container_name}"')
+        self.assertLess(verify, check)
+        self.assertLess(check, promote)
+        self.assertLess(check, stop)
+
+    def test_it_runs_only_with_a_selection(self):
+        with open(udo.__file__, encoding="utf8") as handle:
+            source = handle.read()
+        call = source.index("check_module_states(candidate")
+        guard = source.rindex("if module_names_to_check(MODULE_SELECTION):", 0, call)
+        self.assertLess(call - guard, 400)
+        # a refusal throws the candidate away and returns before the promotion
+        branch = source[call:source.index("promote_candidate_image(candidate, image)", call)]
+        self.assertIn("discard_candidate_image(candidate)", branch)
+        self.assertIn("return False", branch)
+
+
 class HistoryTest(SelectionGlobalReset):
     def entry(self):
         return udo.history_entry({"container_name": "live-odoo", "type": "F"},
