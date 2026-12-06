@@ -112,6 +112,17 @@ class AdvertisedCommandsTest(unittest.TestCase):
         self.assertIn("pgup", defined_names())
         self.assertIn("pgup", advertised_commands())
 
+    def test_the_single_module_flags_are_advertised_and_exist(self):
+        """The panel names doup's --modules/--install in a footer line. The
+        row extractor above does not see footers, so this pins both that the
+        line is there and that doup still has the flags it names."""
+        panel = code(HELP)
+        self.assertIn("doup -s NAME --modules MOD", panel)
+        self.assertIn("--install MOD", panel)
+        doup = read(os.path.join(REPO, "scripts", "update_docker_odoo.py"))
+        self.assertIn("parser.add_argument('--modules'", doup)
+        self.assertIn("parser.add_argument('--install'", doup)
+
     def test_the_withdrawn_tui_is_no_longer_advertised(self):
         """A panel that names a command an operator cannot run is worse than
         one that omits it: they type it at 3am and get 'command not found'."""

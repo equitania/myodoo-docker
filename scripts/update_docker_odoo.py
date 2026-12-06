@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # This script performs an update of an Odoo database in a Docker container
-# Version 5.29.0
+# Version 5.30.0
 # Date 27.11.2026
 ##############################################################################
 #
@@ -77,8 +77,8 @@ logger = logging.getLogger(__name__)
 # Kept in sync with the header comment above. Printed at the start of every run
 # so a pasted log says which version produced it — the single most common
 # question when a report comes back from a server.
-SCRIPT_VERSION = "5.29.0"
-SCRIPT_DATE = "27.11.2026"
+SCRIPT_VERSION = "5.30.0"
+SCRIPT_DATE = "06.12.2026"
 
 # Set by --no-cache. A module-level flag rather than another parameter through
 # process_container(): the build is six call levels below the argument parser,
@@ -91,6 +91,29 @@ BUILD_NO_CACHE = False
 # and this file becomes the build folder's release.file. Module-level for the
 # same reason as BUILD_NO_CACHE. (Not RELEASE_FILE: that is the file name.)
 RELEASE_FILE_OVERRIDE = None
+
+# Set by --modules / --install (5.30.0): which modules the database update of
+# this run touches, as (update, install) - two lists of module names, either
+# possibly empty. None means no selection: the update runs '--update=all' as it
+# always did and the docker run command stays byte-identical. Handed to the
+# container as ODOO_UPDATE_MODULES / ODOO_INSTALL_MODULES, which bin/boot
+# 2.6.0 (v16/v18) / 2.9.0 (v19) turn into --update= / --init=. Module-level for
+# the same reason as BUILD_NO_CACHE.
+MODULE_SELECTION = None
+
+# What a module name may look like, here and in bin/boot. The names end up in
+# a 'su -c' command line inside the container, so nothing else gets through.
+MODULE_NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
+
+# Printed by bin/boot >= 2.6.0 / 2.9.0 before an update run. Its absence means
+# the image carries an older boot, which ignores the selection and updates
+# every module (and installs nothing).
+MODULE_SELECTION_CONFIRMATION = "module selection:"
+
+# Odoo logs this when -u/-i names a module it does not know, and then carries on
+# with exit status 0 - a typo would otherwise be reported as a successful update
+# that touched nothing.
+ODOO_INVALID_MODULE_MARKER = "invalid module names, ignored"
 
 # A release file names files, never paths: base URL, image, kernel zip, modules.
 _RELEASE_IMAGE_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_./-]*:[a-zA-Z0-9_.-]+$')
@@ -479,6 +502,8 @@ def history_entry(container, comment, success, warnings, errors, duration, log_p
         "database": container.get('database_name', ''),
         "mode": container.get('type', ''),
         "comment": comment or "",
+        **({"modules": module_selection_label(MODULE_SELECTION)}
+           if MODULE_SELECTION is not None else {}),
         "result": result,
         "warnings": warnings,
         "errors": errors,
@@ -835,6 +860,99 @@ def container_matches_selection(container, selected):
     return bool(container.get('active', True))
 
 
+def split_module_names(values):
+    """Flatten repeated, comma-separated --modules/--install values.
+
+    Order is kept and duplicates collapse, so the log shows what was typed.
+    """
+    names = []
+    for value in values or []:
+        for part in str(value).split(','):
+            part = part.strip()
+            if part and part not in names:
+                names.append(part)
+    return names
+
+
+def module_selection_from_args(args):
+    """Return (selection, problem) for --modules/--install.
+
+    selection is None when neither flag was given (the full update as always),
+    otherwise (update, install) as two lists. problem is an error text or None.
+    Everything here is checked before the first container is touched: a typo
+    found after the build would come after the old container was removed.
+    """
+    modules_given = getattr(args, 'modules', None) is not None
+    install_given = getattr(args, 'install', None) is not None
+    if not modules_given and not install_given:
+        return None, None
+    update = split_module_names(getattr(args, 'modules', None))
+    install = split_module_names(getattr(args, 'install', None))
+    if modules_given and not update:
+        return None, "--modules needs at least one module name"
+    if install_given and not install:
+        return None, "--install needs at least one module name"
+    bad = [name for name in update + install if not MODULE_NAME_RE.match(name)]
+    if bad:
+        return None, ("not a module name: " + ", ".join(bad)
+                      + " (letters, digits and _ only; separate names with commas)")
+    if 'all' in install:
+        return None, "--install all is refused: it would install every module of the release"
+    if 'all' in update and len(update) > 1:
+        update = ['all']  # 'all' already covers every other name
+    return (update, install), None
+
+
+def module_selection_problem(config, selected, update_type_override):
+    """Why --modules/--install cannot run against this selection, or None.
+
+    -s is required: which modules exist differs per instance, and a selection
+    meant for one database should never reach every active one by default.
+    Type M updates no database at all, so a module list there would silently
+    do nothing.
+    """
+    if not selected:
+        return ("--modules/--install need the container(s) named with -s "
+                "(e.g. -s live-odoo)")
+    for container in config.get('containers') or []:
+        if container.get('container_name') not in selected:
+            continue
+        effective = update_type_override or container.get('type')
+        if effective == 'M':
+            return (f"{container.get('container_name')}: type M updates no database, "
+                    "so --modules/--install would do nothing - add --type F")
+    return None
+
+
+def module_selection_env(selection):
+    """The docker run -e arguments that hand the selection to bin/boot.
+
+    An empty update list is passed as an empty value on purpose: bin/boot reads
+    'unset' as all and 'empty' as no --update at all (install only). The
+    install list is always passed too, empty or not, so a value set anywhere
+    else (an ENV line in a customer Dockerfile) can never install modules
+    nobody asked for in this run.
+    """
+    if selection is None:
+        return ""
+    update, install = selection
+    return (f"-e ODOO_UPDATE_MODULES={','.join(update)} "
+            f"-e ODOO_INSTALL_MODULES={','.join(install)} ")
+
+
+def module_selection_label(selection):
+    """Short text for the section header and the run log, '' without one."""
+    if selection is None:
+        return ""
+    update, install = selection
+    parts = []
+    if update:
+        parts.append("update " + ",".join(update))
+    if install:
+        parts.append("install " + ",".join(install))
+    return " · ".join(parts)
+
+
 def parse_arguments():
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
@@ -849,6 +967,9 @@ Examples:
   python3 update_docker_odoo.py -s live-odoo,test-odoo  # Update several containers
   python3 update_docker_odoo.py -s live-odoo --type F   # Override the YAML 'type' once
   python3 update_docker_odoo.py -s live-odoo --comment "eq_stock"   # Note it in the log/history
+  python3 update_docker_odoo.py -s live-odoo --modules eq_stock      # Update one module, not all
+  python3 update_docker_odoo.py -s live-odoo --install eq_new        # Install a module, update nothing else
+  python3 update_docker_odoo.py -s live-odoo --modules all --install eq_new   # Both
   python3 update_docker_odoo.py --validate            # Only validate config, don't update
   
 Configuration File Format (YAML):
@@ -922,6 +1043,23 @@ Note: Container DNS is inherited from the host - Docker copies /etc/resolv.conf
                         help="Runtime override of the container's 'type' for this "
                              "run. The YAML file is not modified.")
 
+    parser.add_argument('--modules', action='append', metavar='NAMES',
+                        help='Update only these modules instead of all of them '
+                             '(Odoo -u). Repeatable, and accepts a comma-separated '
+                             'list; "all" is the full update. Needs -s and a type '
+                             'that updates the database (F or N). The image is '
+                             'still rebuilt; modules that depend on a named one are '
+                             'updated with it; a module that is not installed is '
+                             'skipped by Odoo without a message - use --install.')
+
+    parser.add_argument('--install', action='append', metavar='NAMES',
+                        help='Install these modules (Odoo -i). Repeatable, '
+                             'comma-separated. Without --modules nothing else is '
+                             'updated; add "--modules all" to update everything '
+                             'as well. A module that is already installed is left '
+                             'as it is - use --modules to update it. Needs -s and '
+                             'type F or N.')
+
     parser.add_argument('--comment', metavar='TEXT',
                         help='Recorded in the run log header and the run history')
 
@@ -978,6 +1116,45 @@ BUILD_FAILED_KEPT_ADVICE = (
 # Only then does it become :latest, so a failed or hollow build never replaces
 # the image the running container came from.
 BUILD_CANDIDATE_TAG = "doup-candidate"
+
+
+def fatal_line_verdict(line):
+    """What a fail-marker line means, said in words for the summary."""
+    if ODOO_INVALID_MODULE_MARKER in line:
+        return ("exit status 0, but Odoo ignored module names it does not know "
+                "(nothing was updated for them): " + line)
+    return "exit status 0, but Odoo could not load the database: " + line
+
+
+def update_fail_markers():
+    """Fail markers of the Odoo update run for this run's module selection.
+
+    The unknown-name warning only fails a run that named modules: with
+    '--update=all' Odoo never logs it.
+    """
+    if MODULE_SELECTION is None:
+        return ODOO_LOAD_FAILURE_MARKERS
+    return ODOO_LOAD_FAILURE_MARKERS + (ODOO_INVALID_MODULE_MARKER,)
+
+
+def check_module_selection_confirmed(output):
+    """Return (level, text) when the image ignored the selection, else None.
+
+    bin/boot older than 2.6.0 / 2.9.0 knows nothing of ODOO_UPDATE_MODULES and
+    runs '--update=all' - the update succeeds, but not as asked. With modules
+    to install that is an error: they were not installed. With an update list
+    only it is a warning: more was updated than asked, nothing is missing.
+    """
+    if MODULE_SELECTION is None:
+        return None
+    if MODULE_SELECTION_CONFIRMATION in (output or ""):
+        return None
+    _, install = MODULE_SELECTION
+    base = ("the image did not confirm the module selection - its bin/boot is older "
+            "than 2.6.0 (v16/v18) / 2.9.0 (v19), so every module was updated")
+    if install:
+        return 'ERROR', base + " and NOTHING was installed: " + ",".join(install)
+    return 'WARNING', base
 
 
 def run_command(command, show_output=True, filter_output=False, show_progress=False,
@@ -1214,8 +1391,7 @@ def run_command(command, show_output=True, filter_output=False, show_progress=Fa
             # Exit status 0, and still not a success. Said in so many words,
             # because the lines themselves have already scrolled past as
             # ordinary errors of a step that was about to be called "ok".
-            verdict = ("exit status 0, but Odoo could not load the database: "
-                       + fatal_lines[0])
+            verdict = fatal_line_verdict(fatal_lines[0])
             logger.error(verdict)
             note_issue('ERROR', verdict)
             emit(verdict)
@@ -2470,6 +2646,10 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
     update_label = ('Full update' if update_type == 'F'
                     else 'Module copy' if update_type == 'M'
                     else 'Neutralize and update')
+    selection_label = module_selection_label(MODULE_SELECTION)
+    if selection_label and update_type in ('F', 'N'):
+        update_label = ('Module update' if update_type == 'F'
+                        else 'Neutralize and module update') + f" ({selection_label})"
     context_line = (f"  {update_label} · db {db_name} · ports {port}/{poll_port}"
                     + (f" · odoo {version}" if version else ""))
     # Opened before the header so the file holds the section from its first
@@ -2479,7 +2659,8 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
     open_run_log(path, container_name,
                  header_lines=[f"image:     {image}", f"path:      {path}"]
                  + ([f"volume:    {volume}"] if volume else [])
-                 + ([f"comment:   {run_comment}"] if run_comment else []),
+                 + ([f"comment:   {run_comment}"] if run_comment else [])
+                 + ([f"modules:   {selection_label}"] if selection_label else []),
                  retention_days=(DEFAULT_LOG_RETENTION_DAYS
                                  if log_retention_days is None
                                  else log_retention_days))
@@ -2861,11 +3042,15 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
 
     # Set translation parameter
     load_translation = " --i18n-overwrite --load-language=all" if translation.upper() == "Y" else ""
+
+    # --modules / --install: empty without a selection, so the command of an
+    # ordinary run is unchanged
+    selection_env = module_selection_env(MODULE_SELECTION)
     
     # Perform update based on type
     if update_type == "F":
         # Full update
-        update_command = f"docker run --rm {env_forward}{proxy_run_args}-p {port}:8069 -p {poll_port}:8072 --name={container_name} {volume} {image} update --database={db_name} {db_auth_args}{load_translation}"
+        update_command = f"docker run --rm {env_forward}{selection_env}{proxy_run_args}-p {port}:8069 -p {poll_port}:8072 --name={container_name} {volume} {image} update --database={db_name} {db_auth_args}{load_translation}"
 
         # Debug only - the command line can contain database credentials
         if logger.getEffectiveLevel() <= logging.DEBUG:
@@ -2873,7 +3058,7 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
 
         # Without -v only warnings and errors are streamed, with -v every line
         should_filter = logger.getEffectiveLevel() > logging.INFO
-        success, _, info, warn, err = run_stream(
+        success, update_output, info, warn, err = run_stream(
             "update odoo",
             update_command,
             filter_output=should_filter,
@@ -2881,11 +3066,21 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
             progress_msg=f"Updating database {db_name}",
             progress_tracker=ModuleProgress(),
             timeout=1800,  # 30 minute timeout
-            fail_markers=ODOO_LOAD_FAILURE_MARKERS
+            fail_markers=update_fail_markers()
         )
         total_info += info
         total_warnings += warn
         total_errors += err
+        if success:
+            unconfirmed = check_module_selection_confirmed(update_output)
+            if unconfirmed:
+                level, text = unconfirmed
+                (logger.error if level == 'ERROR' else logger.warning)(text)
+                note_issue(level, text)
+                if level == 'ERROR':
+                    total_errors += 1
+                else:
+                    total_warnings += 1
         if not success:
             logger.error("Update failed")
             print(f"{CR}{UPDATE_FAILED_ADVICE.format(container=container_name)}")
@@ -2925,7 +3120,7 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
                 pass
             return False, total_info, total_warnings, total_errors
             
-        update_command = f"docker run --rm {env_forward}{proxy_run_args}-p {port}:8069 -p {poll_port}:8072 --name={container_name} {volume} {image} update --database={db_name} {db_auth_args}{load_translation}"
+        update_command = f"docker run --rm {env_forward}{selection_env}{proxy_run_args}-p {port}:8069 -p {poll_port}:8072 --name={container_name} {volume} {image} update --database={db_name} {db_auth_args}{load_translation}"
 
         # Debug only - the command line can contain database credentials
         if logger.getEffectiveLevel() <= logging.DEBUG:
@@ -2933,7 +3128,7 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
 
         # Without -v only warnings and errors are streamed, with -v every line
         should_filter = logger.getEffectiveLevel() > logging.INFO
-        success, _, info, warn, err = run_stream(
+        success, update_output, info, warn, err = run_stream(
             "update odoo",
             update_command,
             filter_output=should_filter,
@@ -2941,11 +3136,21 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
             progress_msg=f"Updating database {db_name}",
             progress_tracker=ModuleProgress(),
             timeout=1800,  # 30 minute timeout
-            fail_markers=ODOO_LOAD_FAILURE_MARKERS
+            fail_markers=update_fail_markers()
         )
         total_info += info
         total_warnings += warn
         total_errors += err
+        if success:
+            unconfirmed = check_module_selection_confirmed(update_output)
+            if unconfirmed:
+                level, text = unconfirmed
+                (logger.error if level == 'ERROR' else logger.warning)(text)
+                note_issue(level, text)
+                if level == 'ERROR':
+                    total_errors += 1
+                else:
+                    total_warnings += 1
         if not success:
             logger.error("Update failed")
             print(f"{CR}{UPDATE_FAILED_ADVICE.format(container=container_name)}")
@@ -3051,8 +3256,9 @@ def main():
     # Parse command line arguments
     args = parse_arguments()
 
-    global BUILD_NO_CACHE, RELEASE_FILE_OVERRIDE, SIZING_ERRORS
+    global BUILD_NO_CACHE, RELEASE_FILE_OVERRIDE, SIZING_ERRORS, MODULE_SELECTION
     SIZING_ERRORS = 0
+    MODULE_SELECTION = None
     SIZING_PLAN.clear()
     BUILD_NO_CACHE = args.no_cache
     RELEASE_FILE_OVERRIDE = os.path.abspath(args.release_file) if args.release_file else None
@@ -3115,6 +3321,19 @@ def main():
         if problem:
             logger.error(f"--release-file {RELEASE_FILE_OVERRIDE}: {problem}")
             return 1
+
+    # --modules / --install: checked in full before anything is stopped or
+    # built, because after the build the old container is already gone.
+    selection, problem = module_selection_from_args(args)
+    if problem:
+        logger.error(problem)
+        return 1
+    if selection is not None:
+        problem = module_selection_problem(config, selected, args.update_type)
+        if problem:
+            logger.error(problem)
+            return 1
+        MODULE_SELECTION = selection
 
     history_retention = resolve_history_retention(config)
 

@@ -1,5 +1,5 @@
 # ownERP command overview
-# Version 1.7.0 | 29.09.2026
+# Version 1.8.0 | 06.12.2026
 #
 # Printed once per LOGIN (see conf.d/50-prompt.fish); `help` shows it again.
 #
@@ -51,6 +51,10 @@ function ownerp-help --description "Show the ownERP command overview"
     echo "$d$rule$n"
     # No odoodev line: that CLI belongs to workstation development, and this
     # panel is what an operator needs on a server at 3am.
+    # A flag, not a command, so it gets a line of its own rather than a row:
+    # updating one module instead of all of them is the question operators
+    # ask most about doup (update_docker_odoo.py >= 5.30.0).
+    echo "$d single modules: doup -s NAME --modules MOD · --install MOD$n"
     echo "$d every alias: alias$n"
     echo ""
 end
@@ -85,6 +89,9 @@ function __ownerp_help_restricted --description "Command overview for getScripts
         __ownerp_help_row "System"  ff     "system info"        ""        ""
     end
     echo "$d$rule$n"
+    if test -x $HOME/update_docker_odoo.py
+        echo "$d single modules: doup -s NAME --modules MOD · --install MOD$n"
+    end
     echo "$d system updates: your administrator (apt-get update, apt-get upgrade)$n"
     echo "$d every alias: alias$n"
     echo ""

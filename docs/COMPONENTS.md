@@ -357,11 +357,25 @@ in this repository, stay in `CLAUDE.md`.
   - Automated restart management
   - Module updates for Odoo
 
-#### 4. update_docker_odoo.py (v5.29.0)
+#### 4. update_docker_odoo.py (v5.30.0)
 - **Purpose**: Automated Docker container updates for v16+ Odoo instances
   (image rebuild, container re-creation, module update), driven by
   `docker2update.yaml`
 - **Sizing from the hardware** (v5.26.0, 09.11.2026): for an instance whose `docker2update.yaml` entry has a `sizing:` block, `doup` computes workers, memory limits and PostgreSQL memory via `ownerp_sizing.py` (opt-in). A hand edit wins; `-s NAME` recomputes the host and applies one instance; sizing errors are ERROR lines, never an abort, but the run exits 1 ("sizing errors N"); over budget is a WARNING. `odoo.conf` gets a `.bak_<timestamp>` and a regression gate; PostgreSQL is changed in the restart window for local database containers only, verified with `SHOW`, rolled back on failure. See `docs/usage/04-updates.md`
+- **Single modules instead of "update all"** (v5.30.0, 06.12.2026): `--modules
+  NAMES` updates only these modules (Odoo `-u`), `--install NAMES` installs
+  modules (Odoo `-i`); install alone updates nothing else, `--modules all
+  --install X` does both. Runtime only, never in the YAML. Checked before
+  anything is touched (`module_selection_from_args()`,
+  `module_selection_problem()`): `-s` required, type M refused, names
+  `[A-Za-z0-9_]` only, `--install all` refused. Handed to the container as
+  `ODOO_UPDATE_MODULES` / `ODOO_INSTALL_MODULES` on the two update runs only;
+  `ODOO_INSTALL_MODULES` is passed even when empty, so an `ENV` in a customer
+  image cannot install anything; without a selection the command is
+  byte-identical. Odoo's `invalid module
+  names, ignored` fails the run; an image whose `bin/boot` does not print
+  `module selection:` updated everything - WARNING, ERROR when modules were to
+  be installed. Recorded in the run log header and as `modules` in the history
 - **First run without errors** (v5.29.0, 27.11.2026): when Docker says the
   container does not exist (`docker container inspect` → "No such container"),
   the `stop`/`remove` steps print `skipped (no container yet - first run)`
@@ -961,6 +975,10 @@ in this repository, stay in `CLAUDE.md`.
 #### 12. Login command overview (fish)
 - **`fish/functions/linux/ownerp-help.fish`** prints the dozen commands an
   operator actually needs; `help` is aliased to it
+- **Footer line for single-module updates** (1.8.0, 06.12.2026): `single
+  modules: doup -s NAME --modules MOD · --install MOD` under the table, also in
+  the restricted panel when doup is delivered there. A flag gets a line, not a
+  row; `tests/test_fish_help.py` checks that doup still has both flags
 - **Once per session**, not per interactive shell — `fastfetch` is four lines
   and can run every time, this panel is fifteen and a tmux session with six
   panes would print it six times

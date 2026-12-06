@@ -1,8 +1,8 @@
 #!/bin/bash
 ##############################################################################
 # This script is designed to be run inside the container
-# Version 2.8.0
-# Date 30.09.2026
+# Version 2.9.0
+# Date 06.12.2026
 ##############################################################################
 #
 #    Shell Script for Odoo Docker Container
@@ -108,12 +108,50 @@ function start {
     set -e
 }
 
+# Function: module_selection
+# Description: Works out which modules the update run touches (2.6.0 / 2.9.0).
+# update_docker_odoo.py >= 5.30.0 sets these two variables for
+# 'doup --modules' and 'doup --install'; an image started without them updates
+# every module, exactly as before.
+#   ODOO_UPDATE_MODULES   unset: all; empty: no --update at all; else the list
+#   ODOO_INSTALL_MODULES  unset or empty: nothing installed; else the list
+# Both values end up inside the 'su -c' command line, so anything but a plain
+# comma-separated list of module names is refused before Odoo starts. The
+# 'module selection:' line is what update_docker_odoo.py looks for to know that
+# the image honoured the selection - an older boot would update everything.
+function module_selection {
+    local update_modules="${ODOO_UPDATE_MODULES-all}"
+    local install_modules="${ODOO_INSTALL_MODULES-}"
+    local pattern='^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$'
+    module_arguments=""
+    if [ -n "$update_modules" ]; then
+        if ! [[ "$update_modules" =~ $pattern ]]; then
+            echo "ERROR: invalid ODOO_UPDATE_MODULES: '$update_modules'" >&2
+            return 1
+        fi
+        module_arguments="--update=$update_modules"
+    fi
+    if [ -n "$install_modules" ]; then
+        if ! [[ "$install_modules" =~ $pattern ]]; then
+            echo "ERROR: invalid ODOO_INSTALL_MODULES: '$install_modules'" >&2
+            return 1
+        fi
+        module_arguments="$module_arguments --init=$install_modules"
+    fi
+    if [ -z "$module_arguments" ]; then
+        echo "ERROR: nothing to update or install (ODOO_UPDATE_MODULES is empty)" >&2
+        return 1
+    fi
+    echo "module selection: update=${update_modules:-none} install=${install_modules:-none}"
+}
+
 # Function: update
-# Description: Updates all Odoo modules
+# Description: Updates all Odoo modules, or the selection above
 # Parameters: Additional command line arguments for Odoo
 # Note: --no-xmlrpc removed in Odoo 19 (XML-RPC deprecated), use --no-http if needed
 function update {
     echo "update odoo..."
+    module_selection || return 1
     set +e
     if [ ! -e $1 ]; then
         echo "...with additional args: $*"
@@ -121,10 +159,10 @@ function update {
 
     # Check if current user is already odoo
     if [ "$(whoami)" = "odoo" ]; then
-        python3 /opt/odoo/odoo-server/odoo-bin --update=all --workers=0 --stop-after-init $interface_argument $data_dir_argument $*
+        python3 /opt/odoo/odoo-server/odoo-bin $module_arguments --workers=0 --stop-after-init $interface_argument $data_dir_argument $*
     else
         # Use su instead of sudo for user switching
-        su - odoo --whitelist-environment=$kept_environment -c "python3 /opt/odoo/odoo-server/odoo-bin --update=all --workers=0 --stop-after-init $interface_argument $data_dir_argument $*"
+        su - odoo --whitelist-environment=$kept_environment -c "python3 /opt/odoo/odoo-server/odoo-bin $module_arguments --workers=0 --stop-after-init $interface_argument $data_dir_argument $*"
     fi
     # Odoo's own exit status - non-zero when the database could not be loaded
     # ("Failed to initialize database"). It used to be dropped: 'set +e' above,

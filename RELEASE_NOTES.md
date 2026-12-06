@@ -1,5 +1,44 @@
 # Release Notes
 
+## Add: doup updates or installs single modules instead of "update all" (06.12.2026)
+
+*scripts/update_docker_odoo.py 5.30.0 · Dockerfiles/v16-odoo, v18-odoo/bin/boot 2.6.0 ·
+Dockerfiles/v19-odoo/bin/boot 2.9.0 · fish/functions/linux/ownerp-help.fish 1.8.0*
+
+### Added
+
+- **`doup -s NAME --modules eq_a,eq_b`** updates only these modules (Odoo `-u`)
+  instead of every module. Before, a database update was always
+  `--update=all` (type F/N) or nothing at all (type M).
+- **`doup -s NAME --install eq_new`** installs modules (Odoo `-i`) and updates
+  nothing else; `--modules all --install eq_new` updates everything and
+  installs as well. Both flags are repeatable, take comma-separated lists, and
+  apply to this call only; nothing is written to the YAML.
+- Everything is checked before a container is stopped or an image built: a
+  container must be named with `-s`, its type must be F or N (type M updates no
+  database and is refused with a hint to `--type F`), module names may contain
+  only letters, digits and `_`, and `--install all` is refused.
+- **An unknown module name fails the run.** Odoo logs `invalid module names,
+  ignored` and exits 0; without this check a typo would have been reported as a
+  successful update that changed nothing.
+- `bin/boot` reads the selection from `ODOO_UPDATE_MODULES` /
+  `ODOO_INSTALL_MODULES`, refuses anything but a list of module names before
+  Odoo starts, and confirms it with a `module selection:` line. Without the
+  variables it runs `--update=all` as before. When an image does not confirm the
+  selection (an older boot), `doup` reports that everything was updated: a
+  warning, or an error when modules were to be installed.
+- The selection appears in the section header, in the run log header and as
+  `modules` in `~/update-history.jsonl`.
+- The command overview (`help`, shown once per session) names the flags in a
+  line under the table: `single modules: doup -s NAME --modules MOD ·
+  --install MOD`.
+
+Without the new flags the `docker run` commands are byte-identical to 5.29.0.
+The image is still rebuilt and the container swapped; only the database step
+gets shorter. Odoo also updates modules that depend on a named one, and skips a
+named module that is not installed without a message — `--install` is the flag
+for that. `--install` in turn leaves an already installed module untouched.
+
 ## Fix: the getScripts output tests pass under pytest too (06.12.2026)
 
 *tests/test_getscripts_output.py · tests/test_getscripts_network.py — no delivered script changed*

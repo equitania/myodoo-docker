@@ -77,6 +77,40 @@ doup -s live-odoo,test-odoo          # mehrere
 doup -s live-odoo --comment "eq_stock nachgezogen"
 ```
 
+### Nur einzelne Module aktualisieren oder installieren
+
+Seit `update_docker_odoo.py` 5.30.0 muss ein Update nicht mehr alle Module
+aktualisieren. `--modules` nennt die Module, die Odoo aktualisieren soll (`-u`),
+`--install` die Module, die neu installiert werden (`-i`). Beides gilt nur für
+diesen Aufruf und wird nie in die YAML geschrieben.
+
+```bash
+doup -s live-odoo --modules eq_stock              # nur eq_stock statt aller Module
+doup -s live-odoo --modules eq_stock,eq_sale      # mehrere, auch mit wiederholtem --modules
+doup -s live-odoo --install eq_neu                # eq_neu installieren, sonst nichts aktualisieren
+doup -s live-odoo --modules all --install eq_neu  # alles aktualisieren und eq_neu installieren
+```
+
+Was dabei gilt:
+
+- Ein Container muss mit `-s` genannt sein, und sein Typ muss die Datenbank
+  aktualisieren (F oder N). Typ M aktualisiert keine Datenbank; dann bricht
+  `doup` mit einem Hinweis auf `--type F` ab, bevor etwas angehalten wird.
+- Das Image wird wie immer neu gebaut und der Container ausgetauscht. Nur der
+  Datenbank-Schritt ist kürzer.
+- Odoo aktualisiert Module, die von einem genannten Modul abhängen, mit.
+- Ein Modul, das nicht installiert ist, überspringt Odoo bei `--modules` ohne
+  Meldung. Dafür ist `--install` da. Umgekehrt lässt `--install` ein Modul, das
+  schon installiert ist, unverändert; aktualisiert wird es nur mit `--modules`.
+- Ein unbekannter Modulname (Tippfehler) lässt den Lauf scheitern: Odoo meldet
+  `invalid module names, ignored` und hätte sonst „ok“ gesagt.
+- Der Container-Einstieg `bin/boot` muss die Auswahl kennen (2.6.0 bei v16/v18,
+  2.9.0 bei v19). `doup` gleicht ihn selbst ab. Bestätigt ein Image die Auswahl
+  nicht, wurde alles aktualisiert: Das meldet `doup` als Warnung, und als Fehler,
+  wenn Module installiert werden sollten.
+- Der YAML-Schlüssel `install_modules` hat damit nichts zu tun; er gehört zu den
+  Test-Restore-Playbooks.
+
 > **Die Auswahlmaske `tui` gibt es seit dem 13.08.2026 nicht mehr.** Sie war eine
 > Oberfläche für `doup` und beantwortete eine Frage, die Operatoren nicht stellen —
 > `doup -s live` tat das immer schon. Welche Instanzen es gibt und wie sie
@@ -391,6 +425,40 @@ doup -s live-odoo --type F           # one system, mode just this once
 doup -s live-odoo,test-odoo          # several
 doup -s live-odoo --comment "pulled in eq_stock"
 ```
+
+### Update or install single modules only
+
+Since `update_docker_odoo.py` 5.30.0 an update no longer has to update every
+module. `--modules` names the modules Odoo updates (`-u`), `--install` the
+modules it installs (`-i`). Both apply to this call only and are never written
+to the YAML.
+
+```bash
+doup -s live-odoo --modules eq_stock              # only eq_stock instead of every module
+doup -s live-odoo --modules eq_stock,eq_sale      # several, or repeat --modules
+doup -s live-odoo --install eq_new                # install eq_new, update nothing else
+doup -s live-odoo --modules all --install eq_new  # update everything and install eq_new
+```
+
+What applies:
+
+- A container must be named with `-s`, and its type must update the database
+  (F or N). Type M updates no database; `doup` then stops with a hint to
+  `--type F` before anything is stopped.
+- The image is rebuilt and the container swapped as always. Only the database
+  step is shorter.
+- Odoo also updates the modules that depend on a named one.
+- A module that is not installed is skipped by Odoo under `--modules` without
+  a message. That is what `--install` is for. The other way round, `--install`
+  leaves a module that is already installed as it is; only `--modules` updates it.
+- An unknown module name (a typo) fails the run: Odoo logs `invalid module
+  names, ignored` and would otherwise have reported "ok".
+- The container entrypoint `bin/boot` must know the selection (2.6.0 for
+  v16/v18, 2.9.0 for v19). `doup` syncs it itself. When an image does not
+  confirm the selection, everything was updated: `doup` reports that as a
+  warning, and as an error when modules were to be installed.
+- The YAML key `install_modules` is unrelated; it belongs to the test-restore
+  playbooks.
 
 > **The `tui` selection screen was withdrawn on 13.08.2026.** It was a front end
 > for `doup` and answered a question operators do not ask — `doup -s live` always

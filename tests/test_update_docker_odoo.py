@@ -1190,10 +1190,15 @@ class OdooLoadFailureTest(unittest.TestCase):
         self.assertFalse(result[0])
 
     def test_every_odoo_run_is_judged_by_its_output(self):
-        # Two update runs (types F and N) and the neutralize run.
+        # The neutralize run takes the load markers directly; the two update
+        # runs (types F and N) take them through update_fail_markers(), which
+        # adds the unknown-module marker when --modules/--install is given.
         with open(udo.__file__, encoding="utf8") as handle:
             source = handle.read()
-        self.assertEqual(source.count("fail_markers=ODOO_LOAD_FAILURE_MARKERS"), 3)
+        self.assertEqual(source.count("fail_markers=ODOO_LOAD_FAILURE_MARKERS"), 1)
+        self.assertEqual(source.count("fail_markers=update_fail_markers()"), 2)
+        for marker in udo.ODOO_LOAD_FAILURE_MARKERS:
+            self.assertIn(marker, udo.update_fail_markers())
 
 
 class ModuleProgressTest(unittest.TestCase):

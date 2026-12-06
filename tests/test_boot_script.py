@@ -389,3 +389,106 @@ class BootExitStatusTest(unittest.TestCase):
         for version in self.VERSIONS:
             with self.subTest(version=version):
                 self.assertEqual(run_boot_with_status(version, 0, "start"), 0)
+
+
+def run_boot_with_environment(version, extra_environment, *arguments):
+    """Run a boot script with extra variables; return (status, stdout, stderr, args).
+
+    args is None when odoo-bin was never called. The two module variables are
+    removed from the inherited environment first, so a developer shell that
+    happens to carry one cannot decide a test.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        fake_bin = os.path.join(tmp, "bin")
+        os.makedirs(fake_bin)
+        recorded = os.path.join(tmp, "arguments")
+        write_executable(os.path.join(fake_bin, "whoami"), "#!/bin/sh\necho odoo\n")
+        write_executable(
+            os.path.join(fake_bin, "python3"),
+            '#!/bin/sh\nprintf "%s\\n" "$@" > "$RECORDED_ARGUMENTS"\n',
+        )
+        environment = {key: value for key, value in os.environ.items()
+                       if key not in ("ODOO_UPDATE_MODULES", "ODOO_INSTALL_MODULES")}
+        environment["PATH"] = fake_bin + os.pathsep + environment.get("PATH", "")
+        environment["RECORDED_ARGUMENTS"] = recorded
+        environment.update(extra_environment)
+        result = subprocess.run(
+            ["bash", boot_path(version)] + list(arguments),
+            env=environment, capture_output=True, text=True, timeout=60,
+        )
+        called = None
+        if os.path.isfile(recorded):
+            with open(recorded, encoding="utf8") as handle:
+                called = [line for line in handle.read().splitlines() if line]
+        return result.returncode, result.stdout, result.stderr, called
+
+
+class BootModuleSelectionTest(unittest.TestCase):
+    """ODOO_UPDATE_MODULES / ODOO_INSTALL_MODULES (2.6.0 / 2.9.0), set by
+    'doup --modules' / '--install'. Unset, the update run is what it always was."""
+
+    VERSIONS = ("v16-odoo", "v18-odoo", "v19-odoo")
+
+    def run_update(self, version, **variables):
+        return run_boot_with_environment(version, variables, "update", "--database=demo")
+
+    def test_without_the_variables_everything_is_updated(self):
+        for version in self.VERSIONS:
+            with self.subTest(version=version):
+                status, _out, _err, called = self.run_update(version)
+                self.assertEqual(status, 0)
+                self.assertIn("--update=all", called)
+                self.assertFalse(any(a.startswith("--init") for a in called))
+
+    def test_a_module_list_replaces_all(self):
+        for version in self.VERSIONS:
+            with self.subTest(version=version):
+                status, out, _err, called = self.run_update(
+                    version, ODOO_UPDATE_MODULES="eq_a,eq_b")
+                self.assertEqual(status, 0)
+                self.assertIn("--update=eq_a,eq_b", called)
+                self.assertNotIn("--update=all", called)
+                self.assertIn("--database=demo", called)
+                self.assertIn("module selection: update=eq_a,eq_b install=none", out)
+
+    def test_install_only(self):
+        for version in self.VERSIONS:
+            with self.subTest(version=version):
+                status, out, _err, called = self.run_update(
+                    version, ODOO_UPDATE_MODULES="", ODOO_INSTALL_MODULES="eq_new")
+                self.assertEqual(status, 0)
+                self.assertIn("--init=eq_new", called)
+                self.assertFalse(any(a.startswith("--update") for a in called))
+                self.assertIn("module selection: update=none install=eq_new", out)
+
+    def test_update_and_install(self):
+        status, _out, _err, called = self.run_update(
+            "v19-odoo", ODOO_UPDATE_MODULES="all", ODOO_INSTALL_MODULES="eq_new")
+        self.assertEqual(status, 0)
+        self.assertIn("--update=all", called)
+        self.assertIn("--init=eq_new", called)
+
+    def test_a_bad_value_is_refused_before_odoo_starts(self):
+        for version in self.VERSIONS:
+            for variable in ("ODOO_UPDATE_MODULES", "ODOO_INSTALL_MODULES"):
+                for bad in ("eq_a;id", "eq_a eq_b", "$(id)", "eq_a,", ",eq_a"):
+                    with self.subTest(version=version, variable=variable, bad=bad):
+                        status, _out, err, called = self.run_update(
+                            version, **{variable: bad})
+                        self.assertNotEqual(status, 0)
+                        self.assertIsNone(called)
+                        self.assertIn(variable, err)
+
+    def test_nothing_to_do_is_refused(self):
+        status, _out, err, called = self.run_update("v19-odoo", ODOO_UPDATE_MODULES="")
+        self.assertNotEqual(status, 0)
+        self.assertIsNone(called)
+        self.assertIn("nothing to update", err)
+
+    def test_neutralize_and_start_ignore_the_selection(self):
+        for command in ("neutralize", "start"):
+            with self.subTest(command=command):
+                status, _out, _err, called = run_boot_with_environment(
+                    "v19-odoo", {"ODOO_UPDATE_MODULES": "eq_a"}, command)
+                self.assertEqual(status, 0)
+                self.assertFalse(any(a.startswith("--update") for a in called))
