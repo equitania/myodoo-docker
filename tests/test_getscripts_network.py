@@ -17,6 +17,7 @@ Run from the repository root:
 """
 
 import io
+import logging
 import os
 import sys
 import tempfile
@@ -57,8 +58,27 @@ class ConsoleOutputTestCase(unittest.TestCase):
         self.original_stream = gs._console_handler.stream
         gs._console_handler.stream = self.console
         gs._sudo_capture_ok = None
+        self.attach_script_logging()
         self.addCleanup(self.restore)
         gs.set_verbosity()
+
+    def attach_script_logging(self):
+        """Do what logging.basicConfig() in getScripts.py may have skipped.
+
+        basicConfig() does nothing when the root logger already has a handler.
+        Under pytest it has one at import time (pytest's log capture), so the
+        script's console and file handlers were never attached and every test
+        reading the console saw an empty string. A server runs the script as
+        __main__ with an empty root logger and is not affected.
+        """
+        root = logging.getLogger()
+        for handler in (gs._console_handler, gs._file_handler):
+            if handler not in root.handlers:
+                root.addHandler(handler)
+                self.addCleanup(root.removeHandler, handler)
+        if root.getEffectiveLevel() > logging.INFO:
+            self.addCleanup(root.setLevel, root.level)
+            root.setLevel(logging.INFO)
 
     def restore(self):
         gs._console_handler.stream = self.original_stream

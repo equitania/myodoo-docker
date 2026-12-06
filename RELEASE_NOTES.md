@@ -1,5 +1,21 @@
 # Release Notes
 
+## Fix: the getScripts output tests pass under pytest too (06.12.2026)
+
+*tests/test_getscripts_output.py · tests/test_getscripts_network.py — no delivered script changed*
+
+### Fixed
+
+- **Eight console-output tests failed under pytest and passed under unittest.**
+  getScripts.py sets up its console and log-file handlers with
+  `logging.basicConfig()`, which does nothing when the root logger already has a
+  handler. pytest attaches its log capture before the import, so the script's
+  handlers were never attached and the tests read an empty console. The two
+  console fixtures now attach the script's handlers themselves when they are
+  missing and remove them after each test. On a server the script runs as
+  `__main__` with an empty root logger and was never affected, so getScripts.py
+  stays as it is.
+
 ## Change: tests independent of the disk, ty as an advisory type check (06.12.2026)
 
 *tests/test_ownerp_state.py · ty.toml · CLAUDE.md — no delivered script changed*
