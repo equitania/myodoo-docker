@@ -43,6 +43,17 @@ try:
 except ImportError:
     HAVE_YAML = False
 
+# collect_backups() measures the backup path's disk, and worst() counts a full
+# disk. Measured for real, every severity test would depend on how full the
+# machine running it happens to be (85 % on a developer's Mac turned seven of
+# them WARN). The fixture therefore answers with a half-full disk; DiskTest
+# keeps the real function.
+_REAL_DISK_USAGE = st.disk_usage
+
+
+def _half_full_disk(path):
+    return st.Disk(path, 100, 50, 50) if os.path.exists(path) else None
+
 
 UPDATE_CONFIG = """\
 containers:
@@ -79,6 +90,8 @@ class StateFixture(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
         self.backup_path = os.path.join(self.home, "backups")
         os.makedirs(os.path.join(self.backup_path, "docker"))
+        st.disk_usage = _half_full_disk
+        self.addCleanup(setattr, st, "disk_usage", _REAL_DISK_USAGE)
 
     def write(self, name, text):
         path = os.path.join(self.home, name)
@@ -212,13 +225,13 @@ class BackupCollectionTest(StateFixture):
 
 class DiskTest(StateFixture):
     def test_a_real_path_measures(self):
-        disk = st.disk_usage(self.home)
+        disk = _REAL_DISK_USAGE(self.home)
         self.assertIsNotNone(disk)
         self.assertGreater(disk.total, 0)
         self.assertIn(disk.severity, ("OK", "WARN", "FAIL"))
 
     def test_a_missing_path_is_none_not_an_exception(self):
-        self.assertIsNone(st.disk_usage(os.path.join(self.home, "nope")))
+        self.assertIsNone(_REAL_DISK_USAGE(os.path.join(self.home, "nope")))
 
     def test_percentages_map_to_severities(self):
         self.assertEqual(st.Disk("/", 100, 50, 50).severity, "OK")

@@ -1,0 +1,20 @@
+# ty type checker — advisory pilot (started 06.12.2026), same as in odoo-dev.
+# It reports only; the unittest suite stays the gate. Pin the version when
+# running it (ty==1.1.0): a ty minor release may report new errors.
+#
+#   uv run --no-project --with ty==1.1.0 --with pyyaml --with requests \
+#       --with 'textual>=8,<9' ty check
+#
+# Baseline on 06.12.2026: 209 diagnostics, almost all Optional values used
+# without a None check in untyped code.
+
+[environment]
+# Oldest server Python: Ubuntu 20.04 ships 3.8 (bootstrap.sh supports it).
+# Delivered scripts run on the system Python, so 3.8 is the floor ty checks.
+python-version = "3.8"
+
+[src]
+# Delivered code only. scripts/lib/ is dead code (see the myodoo-docker skill);
+# the tests load the scripts through importlib, which ty cannot follow.
+include = ["getScripts.py", "scripts"]
+exclude = ["scripts/lib"]

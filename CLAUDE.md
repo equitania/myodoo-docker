@@ -66,6 +66,9 @@ from a `.env` file. Read the template before writing a parser or an example.
   `tests/test_delivered_scripts.py` enforces it.
 - Tests: `uv run --with 'textual>=8,<9' --with pyyaml python -m unittest discover -s tests`.
   A plain `python3 -m unittest` silently skips the Textual tests.
+- Type check (advisory pilot, never a gate): `uv run --no-project --with ty==1.1.0 --with pyyaml
+  --with requests --with 'textual>=8,<9' ty check` — scope and the 3.8 floor are in `ty.toml`.
+  Without the `--with` packages it reports every import as missing.
 - Servers carry destructive shortcuts: the functions `dkrm`, `dkrmi`, `dkrmv` and the
   prune aliases `dkprs`, `dkprv`, `dkprf`, `dkprfa`, `dkprfs`. Never hand one to an
   operator; name specific, verified resources instead.

@@ -1,5 +1,26 @@
 # Release Notes
 
+## Change: tests independent of the disk, ty as an advisory type check (06.12.2026)
+
+*tests/test_ownerp_state.py · ty.toml · CLAUDE.md — no delivered script changed*
+
+### Changed
+
+- **The `ownerp_state` tests no longer read the real disk.** `collect_backups()`
+  measures the disk of the backup path, and `worst()` counts a full disk. On a
+  development machine with a disk 85 % full or more, seven tests expecting `OK`
+  got `WARN`. The shared fixture now answers with a fixed half-full disk; the
+  tests of the measurement itself still call the real function.
+
+### Added
+
+- **`ty.toml`**: ty as a second, advisory type check, as in odoo-dev. It covers
+  the delivered code only (`getScripts.py`, `scripts/` without `scripts/lib/`)
+  and checks against Python 3.8, the Python of the oldest supported server
+  (Ubuntu 20.04). It reports and never blocks; the unittest suite stays the
+  gate. Baseline: 209 diagnostics, almost all optional values used without a
+  `None` check. The command is in `CLAUDE.md`.
+
 ## Add: servers follow a rewritten history on GitHub instead of freezing (05.12.2026)
 
 *getScripts.py 9.43.0 · tests/test_getscripts_history_rewrite.py · docs/COMPONENTS.md*
