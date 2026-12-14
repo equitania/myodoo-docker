@@ -580,7 +580,7 @@ in this repository, stay in `CLAUDE.md`.
   installation is patched by hand when it needs them — together with the
   directory, because the `COPY` fails without it
 
-#### 5. odoo_build_cache.py (v1.7.1)
+#### 5. odoo_build_cache.py (v1.8.0)
 - **Purpose**: Host-side cache of Odoo release archives, shared by every instance
 - **Why**: `build_odoo.py` runs inside the build container and re-downloads all
   several hundred archives on every build; the Docker layer holding them is
@@ -593,6 +593,10 @@ in this repository, stay in `CLAUDE.md`.
 - **Location**: `/opt/odoo-build-cache`, partitioned by release URL
 - **Never blocks a build**: anything the cache did not supply is downloaded by
   `build_odoo.py` exactly as before
+- **Customer module archives** (v1.8.0): every `custom_modules.zip`,
+  `xy_custom_modules.zip` and stage-suffixed `xy_custom_modules_test.zip` /
+  `_live.zip` in the build folder is linked into `zips/` — the same pattern
+  `build_odoo.py` ≥ 2.8.0 extracts, which decides which of them is used
 - **Also maintains the build folder's Dockerfile**, because nothing else does:
   `sync_build_scripts()` distributes `build_odoo.py` and `bin/` but never the
   Dockerfile — it is the customer's file. Without this, a directive added to the

@@ -26,8 +26,9 @@ COPY build_odoo.py /opt/odoo/
 COPY release.file /opt/odoo/
 COPY odoo.conf /opt/odoo/etc/
 # Uncomment to bake customer modules into the image; the pattern also matches
-# customer-specific archives like xy_custom_modules.zip (build fails if no file matches)
-#COPY *custom_modules.* /opt/odoo/
+# customer-specific archives like xy_custom_modules.zip and stage-suffixed ones like
+# xy_custom_modules_test.zip (build fails if no file matches)
+#COPY *custom_modules*.zip /opt/odoo/
 
 
 # The release archives pre-fetched by odoo_build_cache.py are bind-mounted from

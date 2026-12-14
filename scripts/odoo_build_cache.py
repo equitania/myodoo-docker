@@ -5,8 +5,8 @@
 # Description:      Share one host-side cache of Odoo release archives across
 #                   every instance on the server, so a build downloads only
 #                   what actually changed.
-# Version:          1.7.2
-# Date:             20.11.2026
+# Version:          1.8.0
+# Date:             14.12.2026
 # Author:           Equitania Software GmbH
 # ==============================================================================
 # Why this exists:
@@ -82,8 +82,8 @@ import urllib.request
 import zipfile
 from urllib.parse import urlsplit
 
-SCRIPT_VERSION = "1.7.2"
-SCRIPT_DATE = "20.11.2026"
+SCRIPT_VERSION = "1.8.0"
+SCRIPT_DATE = "14.12.2026"
 
 CACHE_ROOT_DEFAULT = "/opt/odoo-build-cache"
 ZIP_DIR = "zips"
@@ -186,6 +186,12 @@ RELEASE_ARCHIVES_KEPT = 5
 # Same character rule as build_odoo.py: the CSV is downloaded input, and a
 # manipulated entry must not be able to escape the cache directory.
 SAFE_NAME = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+# Customer module archives in the build folder. Same pattern as build_odoo.py
+# (>= 2.8.0): custom_modules.zip, xy_custom_modules.zip and the stage-suffixed
+# xy_custom_modules_test.zip / _live.zip. Which of them is extracted is
+# build_odoo.py's decision; this side only makes them reachable.
+CUSTOM_ARCHIVE_RE = re.compile(r"custom_modules(_[a-z]+)?\.zip$")
 
 
 def is_safe_name(name):
@@ -382,11 +388,11 @@ def populate_build_dir(build_dir, root, base_url, names):
     # Customer module archives are not part of a release and never enter the
     # cache — they are built by the customer and live in the build folder. They
     # are linked into the same directory so the build reaches them through the
-    # bind mount as well; a `COPY *custom_modules.*` would otherwise keep them
+    # bind mount as well; a `COPY *custom_modules*.zip` would otherwise keep them
     # in an image layer that no later cleanup can shrink.
     custom = 0
     for entry in sorted(os.listdir(build_dir)):
-        if not entry.endswith("custom_modules.zip"):
+        if not CUSTOM_ARCHIVE_RE.search(entry):
             continue
         source = os.path.join(build_dir, entry)
         if not os.path.isfile(source):

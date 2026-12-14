@@ -436,6 +436,11 @@ CIDR (wget/apt/urllib do not). Full walkthrough: `docs/usage/07-proxy.md`.
 - **Custom modules:** every `*custom_modules.zip` in the build folder is extracted into the image
   (build_odoo ≥ 2.4.0; the generic `custom_modules.zip` first, customer-specific archives
   override). Stage archives via `pre_build_files` in `docker2update.yaml`.
+  build_odoo ≥ 2.8.0 also takes a lowercase stage suffix: `xy_custom_modules_test.zip`,
+  `xy_custom_modules_live.zip` (pattern `custom_modules(_[a-z]+)?\.zip$`). Next to a suffixed
+  archive the unsuffixed one of the same name is skipped with a WARNING (old package); two
+  suffixes of one name (`_test` and `_live`) stop the build — keep one stage per build folder.
+  Older build_odoo silently dropped suffixed archives: green build, old code.
 - **Release-server downtime:** downloads retry transient failures (connection refused/reset,
   timeouts, 5xx) 5× with exponential backoff, ~45 s total (build_odoo ≥ 2.5.0); 404/403 fail
   immediately. Tune via `BUILD_ODOO_RETRIES` / `BUILD_ODOO_RETRY_BACKOFF`. If the build still

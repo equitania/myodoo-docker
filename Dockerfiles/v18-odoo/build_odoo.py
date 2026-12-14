@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # This script builds a new server using the Release Manager
-# Version 2.7.2
-# Date 04.08.2026
+# Version 2.8.0
+# Date 14.12.2026
 ##############################################################################
 #
 #    Shell Script for Odoo, Open Source Management Solution
@@ -389,28 +389,83 @@ if failed_modules:
         print("set BUILD_ODOO_ALLOW_PARTIAL=1.")
         sys.exit(1)
 
-# Check for custom modules: process every *custom_modules.zip (custom_modules.zip
-# plus customer-specific archives like xy_custom_modules.zip). The generic
-# archive is extracted first so customer-specific archives can override it.
-#
-# Two possible locations. A Dockerfile with `COPY *custom_modules.* /opt/odoo/`
+# Customer module archives: custom_modules.zip, customer-specific ones like
+# xy_custom_modules.zip, and since build_odoo 2.8.0 the same names with a
+# stage suffix (xy_custom_modules_test.zip, xy_custom_modules_live.zip). A
+# customer pipeline that produces one package per stage used to have its
+# archives copied into the image and then silently dropped by the cleanup:
+# the build was green and Odoo ran on old code.
+CUSTOM_ARCHIVE_RE = re.compile(r'custom_modules(_[a-z]+)?\.zip$')
+
+
+def select_custom_archives(directories):
+    """Pick the customer module archives to extract, in extraction order.
+
+    Returns (archives, skipped, conflicts):
+      archives  - [(name, path)], the generic custom_modules archive first,
+                  the rest sorted, so customer-specific ones can override it
+      skipped   - unsuffixed names left out because a suffixed archive of the
+                  same base exists (a package from before the pipeline added
+                  the suffix; extracting it would bring back removed modules)
+      conflicts - {base: [names]} where one base carries more than one
+                  suffix (_test AND _live): which stage this image is for
+                  cannot be told, so the caller refuses to build
+
+    The working directory takes precedence over the zips/ mount so an
+    existing `COPY` keeps behaving as before.
+    """
+    sources = {}
+    for directory in directories:
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if CUSTOM_ARCHIVE_RE.search(name):
+                sources.setdefault(name, os.path.join(directory, name))
+
+    groups = {}
+    for name in sources:
+        match = CUSTOM_ARCHIVE_RE.search(name)
+        base = name[:match.start()] + 'custom_modules.zip'
+        groups.setdefault(base, []).append((match.group(1) or '', name))
+
+    chosen, skipped, conflicts = [], [], {}
+    for base, variants in groups.items():
+        suffixed = sorted(name for suffix, name in variants if suffix)
+        if len(suffixed) > 1:
+            conflicts[base] = suffixed
+            continue
+        if suffixed:
+            chosen.append((base, suffixed[0]))
+            skipped.extend(name for suffix, name in variants if not suffix)
+        else:
+            chosen.append((base, base))
+
+    # Generic archive first (by base name, so custom_modules_test.zip counts),
+    # then the customer-specific ones in name order.
+    chosen.sort(key=lambda item: (item[0] != 'custom_modules.zip', item[0]))
+    return ([(name, sources[name]) for _base, name in chosen],
+            sorted(skipped), conflicts)
+
+
+# Two possible locations. A Dockerfile with `COPY *custom_modules*.zip /opt/odoo/`
 # puts them in the working directory — but that COPY keeps them in an image
 # layer forever, since a later `rm` cannot shrink a previous layer. Placing them
 # in the build folder instead lets odoo_build_cache.py link them into zips/,
-# which arrives as a bind mount and leaves no layer behind. The working
-# directory takes precedence so an existing COPY keeps behaving as before.
-_custom_sources = {}
-for _directory in ('.', _local_zip_dir):
-    if not os.path.isdir(_directory):
-        continue
-    for _name in os.listdir(_directory):
-        if _name.endswith('custom_modules.zip'):
-            _custom_sources.setdefault(_name, os.path.join(_directory, _name))
-
-custom_zips = sorted(_custom_sources)
-if 'custom_modules.zip' in custom_zips:
-    custom_zips.remove('custom_modules.zip')
-    custom_zips.insert(0, 'custom_modules.zip')
+# which arrives as a bind mount and leaves no layer behind.
+custom_archives, _custom_skipped, _custom_conflicts = select_custom_archives(
+    ('.', _local_zip_dir))
+if _custom_conflicts:
+    print("\nERROR: more than one stage of the same custom module archive:")
+    for _base, _names in sorted(_custom_conflicts.items()):
+        print(f"  {_base}: {', '.join(_names)}")
+    print("Which one belongs in this image cannot be told. Keep only the")
+    print("archive for this instance's stage in the build folder and rebuild.")
+    sys.exit(1)
+for _name in _custom_skipped:
+    print(f"WARNING: {_name} skipped - a stage-suffixed archive of it exists. "
+          f"Remove the old file from the build folder.")
+custom_zips = [name for name, _path in custom_archives]
+_custom_sources = dict(custom_archives)
 if custom_zips:
     print("\nProcessing custom modules...")
     for custom_modules in custom_zips:

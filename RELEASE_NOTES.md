@@ -1,5 +1,39 @@
 # Release Notes
 
+## Fix: stage-suffixed custom module archives are extracted (14.12.2026)
+
+*Dockerfiles/v16-odoo, v18-odoo, v19-odoo/build_odoo.py 2.8.0,
+scripts/odoo_build_cache.py 1.8.0*
+
+### Fixed
+
+- **`xy_custom_modules_test.zip` and `xy_custom_modules_live.zip` are now
+  extracted.** A customer pipeline that builds one package per stage names its
+  archives with a suffix. `build_odoo.py` only knew names ending in
+  `custom_modules.zip`: the suffixed packages were copied into the build, never
+  extracted, and deleted by the cleanup. The build was green and Odoo ran on
+  old code — or on an older unsuffixed package still lying in the build folder.
+  The pattern is now `custom_modules(_[a-z]+)?\.zip$`, in `build_odoo.py` and
+  in `odoo_build_cache.py`, which links the archives into the `zips/` mount
+  (without that, a suffixed archive never reached the build at all).
+
+### Changed
+
+- **An old unsuffixed archive next to a suffixed one is skipped** with a
+  WARNING naming it. Extracting both would bring back modules the new package
+  no longer carries.
+- **Two stages of the same archive stop the build** (`_test` and `_live` in one
+  build folder): which one belongs in the image cannot be told. Since doup
+  5.27.0 a failed build leaves the running container untouched.
+- The commented `COPY` example in the reference Dockerfiles reads
+  `*custom_modules*.zip`; `*custom_modules.*` does not match a suffixed name.
+
+### Rollout
+
+`ups`, then `doup` — the build scripts are synced into the build folder by
+`doup` itself. A Dockerfile that renames the packages on `COPY` as a stopgap
+keeps working; it can go back to the plain names afterwards.
+
 ## Add: doup checks the module states before `--modules` / `--install` (06.12.2026)
 
 *scripts/update_docker_odoo.py 5.31.0*

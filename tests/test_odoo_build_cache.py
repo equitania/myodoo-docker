@@ -250,6 +250,17 @@ class PopulateTest(unittest.TestCase):
         listed = sorted(os.listdir(os.path.join(self.build, "zips")))
         self.assertEqual(listed, ["custom_modules.zip", "mod_b.zip", "xy_custom_modules.zip"])
 
+    def test_stage_suffixed_custom_archives_are_linked(self):
+        """A customer pipeline naming its packages xy_custom_modules_test.zip:
+        before 1.8.0 they never reached zips/ and were never extracted."""
+        for name in ("v18_custom_modules_test.zip", "v18_xy_custom_modules_live.zip",
+                     "custom_modules.zip.bak", "custom_modules_2.zip"):
+            with open(os.path.join(self.build, name), "wb") as handle:
+                handle.write(make_zip_bytes())
+        obc.populate_build_dir(self.build, self.cache, self.base_url, [])
+        listed = sorted(os.listdir(os.path.join(self.build, "zips")))
+        self.assertEqual(listed, ["v18_custom_modules_test.zip", "v18_xy_custom_modules_live.zip"])
+
     def test_custom_archives_do_not_count_as_release_archives(self):
         with open(os.path.join(self.build, "custom_modules.zip"), "wb") as handle:
             handle.write(make_zip_bytes())
