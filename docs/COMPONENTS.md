@@ -1411,7 +1411,7 @@ in this repository, stay in `CLAUDE.md`.
   update token", shown once)
 - **Tests**: `tests/test_ownerp_pull_update.py`
 
-#### 19. Dockerfiles/playbooks (generate.py v1.7.0, passwort-setzen.py v1.0.0)
+#### 19. Dockerfiles/playbooks (generate.py v1.8.0, passwort-setzen.py v1.0.0)
 - **Purpose**: Rebuild the test instance (`test-odoo` / `test-db`) from the
   newest `live-odoo` backup with odoodev server playbooks (odoodev ≥ 0.75.7),
   Odoo 16, 18 and 19. Replaces the withdrawn `restore-zip.sh` path
@@ -1424,6 +1424,10 @@ in this repository, stay in `CLAUDE.md`.
 - **Extra modules** (v1.2.0): `install_modules: [a, b]` on the test container in `docker2update.yaml` (or `--install-modules a,b`, which wins; empty = none) adds a `server.install` step after "Neutralize" and before the final verify to every restore playbook; the header then says `odoodev >= 0.78.0`. Without modules the output is unchanged
 - **Test settings before Odoo first starts; new servers** (v1.7.0, 27.11.2026): the test settings file now also runs right after `server.restore`, before `server.rebuild` starts Odoo on the copy - before, the copy ran the whole module update with live's `web.base.url` and live's FastReport URL and token, and with an empty token Odoo still POSTs report data to that URL. It still runs at the end as well (neutralize empties the token), so the file must be safe to run twice. The first step (`container.stop` of the test container) has `on_error: continue`: on a new server the container does not exist yet and the rebuild creates it; a container still running is refused by `server.restore`
 - **Cron jobs off again** (v1.6.0, 23.11.2026): `server.rebuild` (`-u all`) and `server.install` re-enable cron jobs whose XML is not noupdate, although `server.restore` had switched them off (`deactivate_cron`). Every restore playbook therefore has a `sql.execute` step `UPDATE ir_cron SET active = false;` (same statement as odoodev's sanitize) after the rebuild, and a second one after the install step when `install_modules` is set
+- **Real company names** (v1.8.0, 14.12.2026): `--no-anonymize-companies` writes
+  `anonymize_companies: false` into `server.restore` of every state that anonymizes (odoodev >= 0.80.0,
+  named in the playbook header). Company partners keep name and contact data; persons, bank accounts,
+  employees and leads are anonymized as before. Command line only, default unchanged.
 - **EBICS opt-in** (v1.5.0, 23.11.2026): the two EBICS steps (SQL switch-off before the rebuild, `server.uninstall` of `account_ebics*` after it) are only written with `ebics: true` on the test container in `docker2update.yaml` or `--ebics` (`--no-ebics` wins over the file). Default: no EBICS steps; `ownerp_validate.py` knows the key
 - **States**: `neutral`, `anonym`, `anonym-leer`, `stammdaten`, `vorlage`
   (odoodev sanitize flags), plus `passwoerter.yaml` (one pbkdf2 hash for every user except the technical

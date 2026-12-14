@@ -1,5 +1,20 @@
 # Release Notes
 
+## Test-restore playbooks can keep real company names (14.12.2026)
+
+*Dockerfiles/playbooks/generate.py 1.8.0*
+
+### Added
+
+- **`generate.py --no-anonymize-companies`.** The anonymizing states renamed company
+  partners like every other contact, so a test instance lost the customer and vendor
+  names its users test against. With the new option those states write
+  `anonymize_companies: false` into the restore step: contacts marked as a company keep
+  name, address and contact data, while natural persons, bank accounts, employees and
+  leads are anonymized as before. Needs odoodev 0.80.0 or newer; the playbook header
+  names the version. Without the option the playbooks are unchanged. Sole traders
+  entered as a company are personal data - check for them before switching it on.
+
 ## Fix: stage-suffixed custom module archives are extracted (14.12.2026)
 
 *Dockerfiles/v16-odoo, v18-odoo, v19-odoo/build_odoo.py 2.8.0,

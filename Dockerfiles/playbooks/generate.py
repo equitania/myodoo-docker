@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Version: 1.7.0
-# Date: 27.11.2026
+# Version: 1.8.0
+# Date: 14.12.2026
 """Generate odoodev server playbooks that rebuild the test instance from the newest live backup.
 
 One playbook per data state (<state>.yaml) and passwoerter.yaml (one common password, 2FA off).
@@ -28,6 +28,12 @@ container in docker2update.yaml, or --ebics, every restore playbook switches EBI
 Odoo starts and uninstalls the EBICS modules afterwards (server.uninstall). --no-ebics overrides
 the YAML. Default: no EBICS steps.
 
+Optional: real company names. By default the anonymizing states rename company partners
+like every other contact. With --no-anonymize-companies those states write
+anonymize_companies: false (odoodev >= 0.80.0): company partners keep name and contact data,
+while natural persons, bank accounts, employees and leads are anonymized as before. States
+that do not anonymize are unchanged.
+
 Cron jobs: server.restore switches them off, but the module update of the rebuild (and an
 install step) re-enables those whose cron XML is not noupdate. Every restore playbook therefore
 switches all cron jobs off again after the rebuild, and after the install step if there is one.
@@ -46,8 +52,8 @@ import os
 import re
 import sys
 
-SCRIPT_VERSION = "1.7.0"
-SCRIPT_DATE = "27.11.2026"
+SCRIPT_VERSION = "1.8.0"
+SCRIPT_DATE = "14.12.2026"
 
 FLAGS = ("deactivate_cron", "neutralize", "anonymize", "wipe", "purge_transactions", "purge_master_data")
 NEUTRALIZE_ONLY = ("deactivate_cron", "neutralize")
@@ -148,6 +154,7 @@ MODULE_RE = re.compile(r"^[a-z0-9_]+$")
 # Minimum odoodev: temp_dir + server.uninstall (the latter only with EBICS, same version kept); with install_modules also server.install.
 MIN_ODOODEV = "0.75.7"
 MIN_ODOODEV_INSTALL = "0.78.0"
+MIN_ODOODEV_COMPANIES = "0.80.0"
 
 
 def load_yaml(path):
@@ -261,7 +268,8 @@ def render_restore(args, state, label, active, source_dir, pattern, safety_backu
     filename = f"{state}.yaml"
     modules = getattr(args, "install_modules", None) or []
     ebics = getattr(args, "ebics", False)
-    minimum = MIN_ODOODEV_INSTALL if modules else MIN_ODOODEV
+    keep_companies = not getattr(args, "anonymize_companies", True) and "anonymize" in active
+    minimum = MIN_ODOODEV_COMPANIES if keep_companies else MIN_ODOODEV_INSTALL if modules else MIN_ODOODEV
     lines = header(state, label, args.version, filename, minimum) + targets(args)
     if safety_backup:
         lines += [
@@ -296,6 +304,12 @@ def render_restore(args, state, label, active, source_dir, pattern, safety_backu
         "      template: template0",
     ]
     lines += [f"      {flag}: {'true' if flag in active else 'false'}" for flag in FLAGS]
+    if keep_companies:
+        lines += [
+            "      # Company partners keep their real names; persons, bank accounts,",
+            "      # employees and leads are anonymized as always.",
+            "      anonymize_companies: false",
+        ]
     lines += [
         "",
     ]
@@ -449,6 +463,13 @@ def main():
         help=f"SQL file run before Odoo first starts on the copy and again after neutralizing, e.g. web.base.url, FastReport token, admin login "
         f"(default: {AFTER_RESTORE_SQL} if it exists; empty = none). Keep it mode 0600",
     )
+    parser.add_argument(
+        "--anonymize-companies",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="In the anonymizing states also rename company partners (default). --no-anonymize-companies keeps "
+        f"real company names; persons, bank accounts, employees and leads stay anonymized (needs odoodev >= {MIN_ODOODEV_COMPANIES})",
+    )
     parser.add_argument("--update-config", default="~/docker2update.yaml")
     parser.add_argument("--backup-config", default="~/container2backup.yaml")
     parser.add_argument("--no-detect", action="store_true", help="Do not read the server's YAML files")
@@ -516,6 +537,8 @@ def main():
         print(f"test settings: {args.after_restore_sql} is applied before {args.test_container} starts and again at the end, then it restarts")
     if args.install_modules:
         print(f"extra modules: {', '.join(args.install_modules)} (needs odoodev >= {MIN_ODOODEV_INSTALL})")
+    if not args.anonymize_companies:
+        print(f"company names: kept in the anonymizing states (needs odoodev >= {MIN_ODOODEV_COMPANIES})")
     if args.ebics:
         print("EBICS: steps included (switch off + uninstall)")
     else:

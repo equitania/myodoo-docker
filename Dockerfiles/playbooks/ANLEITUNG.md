@@ -113,6 +113,20 @@ Statt der Datei geht auch eine Angabe auf der Kommandozeile, sie hat Vorrang:
 `python3 generate.py --version 18 --install-modules eq_module_a,eq_module_b --out ~/playbooks`.
 `--install-modules ""` schaltet den Schritt für diesen Aufruf ab.
 
+## Firmennamen lesbar lassen (nur bei Bedarf)
+
+In den anonymisierenden Zuständen (`anonym`, `anonym-leer` und allen, die darauf aufbauen)
+bekommen auch Firmen einen erfundenen Namen. Wer auf dem Testsystem mit den echten Kunden-
+und Lieferantennamen arbeiten will, erzeugt die Playbooks mit
+`python3 generate.py --version 18 --no-anonymize-companies --out ~/playbooks`.
+Dann behalten Kontakte, die als Firma markiert sind, Name, Adresse und Kontaktdaten.
+Natürliche Personen, Bankverbindungen, Mitarbeiterdaten und Leads werden unverändert
+anonymisiert. Dafür braucht es odoodev ab Version 0.80.0; die Kopfzeile des Playbooks nennt
+die nötige Version. Ohne die Angabe ändert sich nichts.
+
+Bitte vorher prüfen, ob Einzelfirmen im Bestand sind: Der Name und die Adresse eines
+Einzelunternehmers sind personenbezogene Daten, auch wenn der Kontakt als Firma geführt wird.
+
 ## EBICS-Schritte (nur bei Bedarf)
 
 Die beiden EBICS-Schritte („Switch off EBICS“ und „Uninstall EBICS“) stehen nur in den

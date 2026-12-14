@@ -115,6 +115,47 @@ class InstallModulesTest(unittest.TestCase):
 
 
 
+class CompanyNamesTest(InstallModulesTest):
+    """--no-anonymize-companies keeps real company names in the anonymizing states."""
+
+    ANONYMIZING = ("anonym.yaml", "anonym-leer.yaml", "stammdaten.yaml", "vorlage.yaml")
+
+    def test_by_default_no_playbook_mentions_the_switch(self):
+        self.run_generate("--no-detect")
+        for name in os.listdir(self.out):
+            self.assertNotIn("anonymize_companies", self.read(name), name)
+
+    def test_the_switch_is_written_exactly_where_a_state_anonymizes(self):
+        self.run_generate("--no-detect", "--no-anonymize-companies")
+        for name in self.restore_playbooks():
+            text = self.read(name)
+            if "      anonymize: true" in text:
+                self.assertIn("      anonymize_companies: false", text, name)
+                self.assertIn("Needs odoodev >= 0.80.0", text, name)
+            else:
+                self.assertNotIn("anonymize_companies", text, name)
+                self.assertIn("Needs odoodev >= 0.75.7", text, name)
+        self.assertNotIn("anonymize_companies", self.read("passwoerter.yaml"))
+
+    def test_at_least_one_state_anonymizes_and_neutral_does_not(self):
+        self.run_generate("--no-detect", "--no-anonymize-companies")
+        self.assertIn("anonymize_companies: false", self.read("anonym.yaml"))
+        self.assertNotIn("anonymize_companies", self.read("neutral.yaml"))
+
+    def test_the_switch_sits_inside_the_restore_step(self):
+        self.run_generate("--no-detect", "--no-anonymize-companies")
+        data = yaml.safe_load(self.read("anonym.yaml"))
+        restore = [s for s in data["steps"] if s["command"] == "server.restore"]
+        self.assertEqual(len(restore), 1)
+        self.assertIs(restore[0]["args"]["anonymize_companies"], False)
+        self.assertIs(restore[0]["args"]["anonymize"], True)
+
+    def test_the_higher_minimum_wins_over_install_modules(self):
+        self.run_generate("--no-detect", "--no-anonymize-companies", "--install-modules", "eq_a")
+        self.assertIn("Needs odoodev >= 0.80.0", self.read("anonym.yaml"))
+        self.assertIn("Needs odoodev >= 0.78.0", self.read("neutral.yaml"))
+
+
 class EbicsTest(unittest.TestCase):
     """The EBICS steps are opt-in: ebics: true on the test container or --ebics."""
 

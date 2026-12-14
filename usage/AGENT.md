@@ -265,6 +265,7 @@ cd ~/myodoo-docker/Dockerfiles/playbooks
 python3 generate.py --version 18 --out ~/playbooks   # values from docker2update/container2backup YAML
 # optional extra modules after every restore: `install_modules: [eq_module_a, eq_module_b]` on the
 # test container in docker2update.yaml (doup ignores it), or: generate.py ... --install-modules a,b
+# real company names in the anonymizing states: generate.py ... --no-anonymize-companies (anonymize_companies: false, odoodev >= 0.80.0)
 # EBICS steps are opt-in: `ebics: true` on the test container, or generate.py ... --ebics (--no-ebics wins)
 mkdir -p /opt/backups/restore-tmp   # + /opt/backups/prerestore with --safety-backup
 cd ~/playbooks && odoodev run neutral.yaml --dry-run && odoodev run neutral.yaml
