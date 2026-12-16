@@ -1,5 +1,31 @@
 # Release Notes
 
+## Change: reference Dockerfiles start from the base images of 16.12.2026 (16.12.2026)
+
+*Dockerfiles/v16-odoo/Dockerfile · Dockerfiles/v18-odoo/Dockerfile ·
+Dockerfiles/v19-odoo/Dockerfile*
+
+The three base images were rebuilt today for `eq-chatbot-core` 4.4.0. Python stays
+on 3.13.18 / 3.12.16.
+
+### Changed
+
+- **v19:** `myodoo/prepare-v19:26.12.16-3.13.18` (was `26.12.05-3.13.18`).
+- **v18:** `myodoo/prepare-v18:26.12.16-3.13.18` (was `26.12.05-3.13.18`).
+- **v16:** `myodoo/prepare-v16:26.12.16-3.12.16` (was `26.12.05-3.12.16`).
+
+`eq-chatbot-core` 4.4.0 reports the Anthropic tokens read from or written to the
+prompt cache, which the chatbot weights in its daily allowance; 4.3.5 returns the
+answers typed into PDF form fields. The AI modules of Odoo 16 to 20 now require
+`eq-chatbot-core>=4.4.0,<5.0.0`, and Odoo 18 and newer refuse to install or update
+them on an image with an older library — so a server needs this base image
+before it receives those module versions. Everything else moves by minor or
+patch releases only (openai, boto3, protobuf, qdrant-client and others).
+
+Checked in each new image: `eq-chatbot-core` 4.4.0 with the new cache-token fields,
+and imports of the chatbot, vector database, document, PDF, image and PostgreSQL
+libraries.
+
 ## Test-restore playbooks can keep real company names (14.12.2026)
 
 *Dockerfiles/playbooks/generate.py 1.8.0*
