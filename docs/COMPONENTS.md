@@ -363,7 +363,7 @@ in this repository, stay in `CLAUDE.md`.
     matches the mode, and leftover `<db>_<timestamp>` staging directories
     under `temp_path` are reported as a WARNING (never removed)
 
-#### 3. update_docker_odoo.py (v5.31.0)
+#### 3. update_docker_odoo.py (v5.32.0)
 - **Purpose**: Automated Docker container updates for v16+ Odoo instances
   (image rebuild, container re-creation, module update), driven by
   `docker2update.yaml`
@@ -398,6 +398,14 @@ in this repository, stay in `CLAUDE.md`.
   the `stop`/`remove` steps print `skipped (no container yet - first run)`
   instead of counting two errors. Any other answer, including Docker not
   responding, runs both steps as before (`container_missing()`)
+- **Progress bar for the release download** (v5.32.0, 18.12.2026): the
+  `cache release archives` step had no display at all — on a first run, with
+  the host cache empty, it fetched the whole release for minutes and looked
+  hung. It now shows a spinner and, while archives are fetched,
+  `[███░░░] 3/345, 342 left <archive>` (`ArchiveProgress`, read from the
+  `Fetching <archive> (<n>/<total>)` lines of `odoo_build_cache.py` ≥ 1.9.0,
+  which runs under `python3 -u` so they arrive live). A warm cache keeps the
+  bare spinner
 - **Progress bar for the module update** (v5.28.0, 23.11.2026): in the quiet
   display the `update odoo` step shows `[████░░░░] 123/345 | sale_stock` instead
   of the bare spinner, read from Odoo's own `Loading module <name> (<n>/<total>)`
@@ -586,13 +594,17 @@ in this repository, stay in `CLAUDE.md`.
   installation is patched by hand when it needs them — together with the
   directory, because the `COPY` fails without it
 
-#### 4. odoo_build_cache.py (v1.8.0)
+#### 4. odoo_build_cache.py (v1.9.0)
 - **Purpose**: Host-side cache of Odoo release archives, shared by every instance
 - **Why**: `build_odoo.py` runs inside the build container and re-downloads all
   several hundred archives on every build; the Docker layer holding them is
   removed by the `docker system prune -f` after each `doup`
 - **Cache key is the file name** — release archives carry their version, so a
   name that is present is by definition the right content (no revalidation)
+- **Download progress** (v1.9.0, 18.12.2026): `sync` counts the archives the
+  cache does not hold yet and prints `Fetching <n> of <m> archive(s) from the
+  release server`, then `Fetching <archive> (<i>/<n>)` before each download —
+  doup ≥ 5.32.0 turns these into its progress bar. A warm cache prints none
 - **An archive listed twice in `release.file`** (v1.7.2, 20.11.2026) no longer
   crashes `sync`; the duplicate is linked once
 - **Commands**: `sync <build-dir> [--reference <repo Dockerfile>]` (called by

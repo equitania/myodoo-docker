@@ -5,8 +5,8 @@
 # Description:      Share one host-side cache of Odoo release archives across
 #                   every instance on the server, so a build downloads only
 #                   what actually changed.
-# Version:          1.8.0
-# Date:             14.12.2026
+# Version:          1.9.0
+# Date:             18.12.2026
 # Author:           Equitania Software GmbH
 # ==============================================================================
 # Why this exists:
@@ -82,8 +82,8 @@ import urllib.request
 import zipfile
 from urllib.parse import urlsplit
 
-SCRIPT_VERSION = "1.8.0"
-SCRIPT_DATE = "14.12.2026"
+SCRIPT_VERSION = "1.9.0"
+SCRIPT_DATE = "18.12.2026"
 
 CACHE_ROOT_DEFAULT = "/opt/odoo-build-cache"
 ZIP_DIR = "zips"
@@ -1008,9 +1008,28 @@ def cmd_sync(build_dir, reference=None):
         print(f"Cannot read {release}: {error}")
         return 0
 
+    # What the release server still has to deliver, counted before the first
+    # download so each one can say how far along the sync is. On a first run
+    # the cache is empty and this step fetches the whole release - several
+    # hundred archives and minutes with nothing else on screen, which looked
+    # like a hang and got a run cancelled. update_docker_odoo.py (5.32.0) turns
+    # the 'Fetching <name> (<n>/<total>)' lines into its progress bar; a warm
+    # cache prints none of them.
+    pending = []
+    for name in names:
+        if name not in pending and not os.path.isfile(cache_path_for(root, base_url, name)):
+            pending.append(name)
+    position = {name: index for index, name in enumerate(pending, 1)}
+    if pending:
+        print(f"Fetching {len(pending)} of {len(set(names))} archive(s) from the "
+              f"release server", flush=True)
+
     limit = _failure_limit()
     fetched = failed = consecutive = 0
     for name in names:
+        index = position.pop(name, None)
+        if index is not None:
+            print(f"Fetching {name} ({index}/{len(pending)})", flush=True)
         if fetch_into_cache(base_url, name, root):
             fetched += 1
             consecutive = 0

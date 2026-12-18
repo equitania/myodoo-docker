@@ -1,5 +1,28 @@
 # Release Notes
 
+## doup 5.32.0 / odoo_build_cache 1.9.0: progress bar for the release download (18.12.2026)
+
+*scripts/update_docker_odoo.py · scripts/odoo_build_cache.py*
+
+On the first `doup` on a server the host cache is empty, and the step
+`cache release archives` fetches the whole release — several hundred archives,
+minutes. The step showed nothing at all until it finished: no spinner, no line.
+An operator took it for a hang and cancelled the run while the download was
+still going.
+
+### Changed
+
+- **`odoo_build_cache.py sync`** counts the archives the cache does not hold yet
+  and prints `Fetching <n> of <m> archive(s) from the release server`, then
+  `Fetching <archive> (<i>/<n>)` before each download. A warm cache prints none.
+- **`doup`** shows a spinner for the step and, while archives are fetched, a bar
+  with how many are still to come: `[███░░░] 3/345, 342 left eq_sale.zip`
+  (`ArchiveProgress`, sharing the renderer of the module-update bar from 5.28.0).
+  The sync runs under `python3 -u`; through a pipe Python would otherwise hand
+  over every line at once at the end. Terminal only — `-v`, pipes and cron are
+  unchanged, the run log records the `Fetching` lines.
+- Docs: 04 Updates, capability card, COMPONENTS, reference table.
+
 ## Docs: the task guides in docs/usage catch up with the tools (18.12.2026)
 
 *docs/usage/02 · 03 · 04 · 05 · 06 · 08 · 09 · ReadMe.md · usage/AGENT.md*

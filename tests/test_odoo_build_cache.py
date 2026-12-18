@@ -1115,6 +1115,41 @@ class CliTest(HttpFixture):
         self.assertTrue(os.path.isfile(os.path.join(build, "zips", "mod_b.zip")))
         self.assertIn(obc.MOUNT_FLAG, open(os.path.join(build, "Dockerfile"), encoding="utf8").read())
 
+    def test_sync_numbers_only_the_archives_it_has_to_fetch(self):
+        # update_docker_odoo.py's ArchiveProgress reads exactly these lines
+        import contextlib
+        import io
+        self.server.files["/19.0/kernel-a.zip"] = make_zip_bytes()
+        self.server.files["/19.0/mod_b.zip"] = make_zip_bytes()
+        self.server.files["/19.0/mod_c.zip"] = make_zip_bytes()
+        build = os.path.join(self.tmp, "build")
+        os.makedirs(build)
+        write(os.path.join(build, "release.file"), "\n".join([
+            self.base_url, "registry.invalid/prepare:1.0", "kernel-a.zip", "mod_b.zip",
+            "mod_c.zip", "mod_b.zip",
+        ]))
+        os.environ["ODOO_BUILD_CACHE"] = self.cache
+        try:
+            # mod_b is in the cache already
+            self.assertTrue(obc.fetch_into_cache(self.base_url, "mod_b.zip", self.cache))
+            screen = io.StringIO()
+            with contextlib.redirect_stdout(screen):
+                self.assertEqual(obc.main(["sync", build]), 0)
+            fetching = [line for line in screen.getvalue().splitlines()
+                        if line.startswith("Fetching")]
+            self.assertEqual(fetching, [
+                "Fetching 2 of 3 archive(s) from the release server",
+                "Fetching kernel-a.zip (1/2)",
+                "Fetching mod_c.zip (2/2)",
+            ])
+            # a warm cache fetches nothing and says nothing about it
+            screen = io.StringIO()
+            with contextlib.redirect_stdout(screen):
+                obc.main(["sync", build])
+            self.assertNotIn("Fetching", screen.getvalue())
+        finally:
+            del os.environ["ODOO_BUILD_CACHE"]
+
     def test_sync_returns_zero_when_server_is_gone(self):
         build = os.path.join(self.tmp, "build")
         os.makedirs(build)

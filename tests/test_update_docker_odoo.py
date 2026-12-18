@@ -1277,6 +1277,67 @@ class ModuleProgressTest(unittest.TestCase):
         self.assertEqual(source.count("progress_tracker=ModuleProgress()"), 2)
 
 
+class ArchiveProgressTest(unittest.TestCase):
+    """The cache step shows how many release archives are still to be fetched.
+
+    On a first run the host cache is empty and 'cache release archives' loads
+    the whole release; without a display that looked like a hang.
+    """
+
+    def fed(self, *steps):
+        progress = udo.ArchiveProgress()
+        for name, index, total in steps:
+            progress.feed(f"Fetching {name} ({index}/{total})")
+        return progress
+
+    def test_nothing_is_rendered_while_no_archive_is_fetched(self):
+        progress = udo.ArchiveProgress()
+        progress.feed("Fetching 12 of 40 archive(s) from the release server")
+        progress.feed("Cached: mod_a.zip")
+        self.assertIsNone(progress.render("  cache release archives", "|", 120))
+
+    def test_counter_says_how_many_are_left(self):
+        progress = self.fed(("mod_a.zip", 1, 12), ("mod_b.zip", 4, 12))
+        text = progress.render("  cache release archives", "|", 120)
+        self.assertIn("3/12, 9 left", text)
+        self.assertIn("mod_b.zip", text)
+        # three of twelve archives are in: a quarter of the bar
+        self.assertEqual(text.count("█"), udo.ArchiveProgress.BAR_WIDTH // 4)
+
+    def test_a_single_archive_is_shown(self):
+        # Unlike Odoo's lone 'base (1/1)' pass, one archive is a real download
+        text = self.fed(("odoo-kernel-19.0.zip", 1, 1)).render("  cache", "|", 120)
+        self.assertIn("0/1, 1 left", text)
+
+    def test_the_line_never_exceeds_the_terminal_width(self):
+        progress = self.fed(("eq_a_module_with_a_remarkably_long_technical_name.zip", 13, 345))
+        for columns in (200, 80, 60, 45, 30, 12, 1):
+            text = progress.render("  cache release archives", "|", columns)
+            self.assertLessEqual(len(text), max(columns - 1, 1), columns)
+
+    def test_run_command_feeds_the_tracker_and_keeps_the_screen_quiet(self):
+        import contextlib
+        import io
+        progress = udo.ArchiveProgress()
+        command = "printf 'Fetching mod_a.zip (1/2)\\nCached: mod_a.zip\\nFetching mod_b.zip (2/2)\\n'"
+        screen = io.StringIO()
+        with contextlib.redirect_stdout(screen):
+            result = udo.run_command(command, show_output=False, filter_output=True,
+                                     progress_tracker=progress)
+        self.assertTrue(result[0])
+        self.assertEqual((progress.index, progress.total, progress.name), (2, 2, "mod_b.zip"))
+        self.assertNotIn("Fetching", screen.getvalue())
+
+    def test_the_cache_step_shows_progress_and_reads_unbuffered(self):
+        with open(udo.__file__, encoding="utf8") as handle:
+            source = handle.read()
+        step = source[source.index('"cache release archives",'):]
+        step = step[:step.index("total_info += info")]
+        self.assertIn("python3 -u {cache_script} sync", step)
+        self.assertIn("show_progress=True", step)
+        self.assertIn("progress_tracker=ArchiveProgress()", step)
+
+
 class ReleaseVersionTest(unittest.TestCase):
     """odoo_version in docker2update.yaml must match the release it builds.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # This script performs an update of an Odoo database in a Docker container
-# Version 5.31.0
-# Date 06.12.2026
+# Version 5.32.0
+# Date 18.12.2026
 ##############################################################################
 #
 #    Shell Script for Odoo, Open Source Management Solution
@@ -78,8 +78,8 @@ logger = logging.getLogger(__name__)
 # Kept in sync with the header comment above. Printed at the start of every run
 # so a pasted log says which version produced it — the single most common
 # question when a report comes back from a server.
-SCRIPT_VERSION = "5.31.0"
-SCRIPT_DATE = "06.12.2026"
+SCRIPT_VERSION = "5.32.0"
+SCRIPT_DATE = "18.12.2026"
 
 # Set by --no-cache. A module-level flag rather than another parameter through
 # process_container(): the build is six call levels below the argument parser,
@@ -659,12 +659,7 @@ class ModuleProgress:
         if not self.total:
             return None
         fill, empty = ("█", "░") if unicode_ok else ("#", "-")
-        if self.loaded:
-            # The module being loaded is not done yet, the bar only fills
-            # completely once Odoo reports the last one loaded
-            done, counter, name = self.total, f"{self.total}/{self.total}", "finishing"
-        else:
-            done, counter, name = self.index - 1, f"{self.index}/{self.total}", self.name
+        done, counter, name = self._state()
         limit = max(columns - 1, 1)
 
         def line(width, with_name):
@@ -681,6 +676,40 @@ class ModuleProgress:
         if len(line(self.BAR_WIDTH, False)) <= limit:
             return text[:limit]  # only the module name is cut
         return f"{msg} {counter} {frame}"[:limit]
+
+    def _state(self):
+        """(finished, counter text, name) for the bar."""
+        if self.loaded:
+            # The module being loaded is not done yet, the bar only fills
+            # completely once Odoo reports the last one loaded
+            return self.total, f"{self.total}/{self.total}", "finishing"
+        return self.index - 1, f"{self.index}/{self.total}", self.name
+
+
+class ArchiveProgress(ModuleProgress):
+    """Progress of the release download in the 'cache release archives' step.
+
+    odoo_build_cache.py sync (1.9.0) prints 'Fetching <archive> (<n>/<total>)'
+    before every archive the host cache does not hold yet. On a first run that
+    is the whole release, and the step used to show nothing at all for minutes:
+    an operator took it for a hang and cancelled the run while the download was
+    still going. The counter says how many archives are still to come; a warm
+    cache prints no such line, and the step keeps the bare spinner.
+    """
+
+    LINE_RE = re.compile(r'^Fetching (\S+) \((\d+)/(\d+)\)$')
+
+    def feed(self, line):
+        """Take one line of the sync; lines without progress are ignored."""
+        match = self.LINE_RE.search(line)
+        if match:
+            self.total = int(match.group(3))
+            self.index = min(int(match.group(2)), self.total)
+            self.name = match.group(1)
+
+    def _state(self):
+        done = self.index - 1
+        return done, f"{done}/{self.total}, {self.total - done} left", self.name
 
 
 def _stdout_takes_unicode():
@@ -3005,9 +3034,13 @@ def _process_container(container, proxy_settings=None, dockerfiles_source=None,
                              f"v{version}-odoo", "Dockerfile")
             if isfile(reference):
                 reference_arg = f' --reference "{reference}"'
+        # -u: the sync's progress lines must arrive as they are printed, not
+        # in one block when the pipe buffer flushes at the end
         _, _, info, warn, err = run_step(
             "cache release archives",
-            f'python3 {cache_script} sync "{path}"{reference_arg}', env=proxy_env)
+            f'python3 -u {cache_script} sync "{path}"{reference_arg}', env=proxy_env,
+            show_progress=True, progress_msg="  cache release archives",
+            progress_tracker=ArchiveProgress())
         total_info += info
         total_warnings += warn
         total_errors += err

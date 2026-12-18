@@ -481,6 +481,11 @@ CIDR (wget/apt/urllib do not). Full walkthrough: `docs/usage/07-proxy.md`.
   `release manager ... FAILED` plus a WARNING in the closing block; the build runs on the
   previous `release.file`, which stays untouched. The error names wget's exit code, never the URL
   — run logs of older versions carry the access code in a traceback.
+- **The first run on a server is slow, not hung** (update_docker_odoo ≥ 5.32.0, odoo_build_cache ≥
+  1.9.0): with an empty host cache `cache release archives` fetches the whole release — minutes.
+  On a terminal the step shows `[███░░░] 3/345, 342 left <archive>`; older versions showed nothing
+  until the step ended. Do not cancel; under cron or `srv` there is no bar, the run log has
+  `Fetching <archive> (<n>/<total>)` lines.
 - **A failed build keeps the instance up** (update_docker_odoo ≥ 5.27.0): the image is built as
   `<image>:doup-candidate` and verified while the old container still serves; only then is it tagged
   `:latest` and the old container stopped. A build failure prints `'<container>' was not touched`

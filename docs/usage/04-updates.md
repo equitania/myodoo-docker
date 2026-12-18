@@ -64,8 +64,12 @@ installieren; `doup` ignoriert den Schlüssel. Setzen mit `wizup` (Menü 4), in 
   Dateisystem herauskommt (meist ein Virenscanner, siehe
   [Troubleshooting](08-troubleshooting.md#de-16-troubleshooting)).
 - **Fortschritt (seit 5.28.0):** Während des Modul-Updates zeigt die Zeile einen
-  Balken mit Zähler und dem gerade geladenen Modul. Mit `-v`, in einer Pipe oder
-  unter Cron bleibt die Ausgabe wie bisher.
+  Balken mit Zähler und dem gerade geladenen Modul. **Seit 5.32.0** zeigt auch
+  `cache release archives` einen Balken, solange Archive vom Release-Server
+  geladen werden — `[███░░░] 3/345, 342 left eq_sale.zip`. Beim ersten Lauf auf
+  einem Server ist der Cache leer und dieser Schritt lädt das ganze Release; das
+  dauert Minuten und ist kein Hänger. Mit `-v`, in einer Pipe oder unter Cron
+  bleibt die Ausgabe wie bisher.
 - **`--type N` fragt nicht nach.** Neutralisieren schreibt Mailserver, geplante
   Aktionen und Schnittstellen der Datenbank um; auf einem Live-System fällt damit
   alles aus, was sendet. `doup -s live-odoo --type N` läuft sofort los.
@@ -475,8 +479,11 @@ modules the test playbooks (`Dockerfiles/playbooks`) install after restoring a l
   comes out with no filesystem (usually a virus scanner, see
   [Troubleshooting](08-troubleshooting.md#en-16-troubleshooting)).
 - **Progress (since 5.28.0):** during the module update the line shows a bar
-  with a counter and the module being loaded. With `-v`, in a pipe or under cron
-  the output is unchanged.
+  with a counter and the module being loaded. **Since 5.32.0** `cache release
+  archives` shows a bar as well while archives come from the release server —
+  `[███░░░] 3/345, 342 left eq_sale.zip`. On a server's first run the cache is
+  empty and this step fetches the whole release; that takes minutes and is not
+  a hang. With `-v`, in a pipe or under cron the output is unchanged.
 - **`--type N` does not ask.** Neutralizing rewrites the database's mail
   servers, scheduled actions and interfaces; on a live system everything that
   sends stops working. `doup -s live-odoo --type N` starts at once.
