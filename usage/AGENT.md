@@ -363,8 +363,8 @@ CIDR (wget/apt/urllib do not). Full walkthrough: `docs/usage/07-proxy.md`.
 
 - **Pull update: jobs carry data, never commands.** `ownerp_pull_update.py` checks every job against this
   server (database name = the container's `database_name`, same Odoo major version, image under
-  `RM_PULL_IMAGE_PREFIX`, every download a plain `*.zip` under one https base address). A job that fails is
-  reported with exit code 2 and never run. A lock prevents parallel runs; the token is shown once in the
+  `RM_PULL_IMAGE_PREFIX`, every download a plain `*.zip` under one https base address). A job that fails is reported
+  to the release manager with exit code 2 and never run (the agent itself exits 1). A lock prevents parallel runs; the token is shown once in the
   release manager. `--release-file` needs exactly one `-s` (else exit 1) and the file is validated before
   anything is touched. Without `RM_PULL_URL` or a token the agent is silent by design.
 - **pgvector is a decision, not a default.** Odoo 19 Enterprise's `ai_auto_install` installs the AI

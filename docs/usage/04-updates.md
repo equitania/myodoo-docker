@@ -43,11 +43,32 @@ containers:
 ```
 
 Nützliche Optionen: `doup --validate` (Config prüfen), `-s CONTAINER`
-(einzelner Container), `-v` (verbose). **Proxy-Kunden:** `defaults.proxy` und
+(einzelner Container), `-v` (verbose), `--no-cache` (Build ohne Cache). **Proxy-Kunden:** `defaults.proxy` und
 `pre_build_files` in der YAML, Daemon-Proxy via `getScripts.py --proxy-check`.
 **Test-Instanz:** `install_modules: [eq_module_a, eq_module_b]` am Container (eine Zeile) nennt
 Module, die die Test-Playbooks (`Dockerfiles/playbooks`) nach dem Einspielen eines Live-Backups
 installieren; `doup` ignoriert den Schlüssel. Setzen mit `wizup` (Menü 4), in `konsole` oder per Hand.
+
+### Was ein Lauf tut, und was bei einem Fehler bleibt
+
+- **Erst bauen, dann tauschen (seit 5.27.0).** Das neue Image entsteht als
+  `<image>:doup-candidate` und wird geprüft, während der alte Container weiter
+  läuft. Erst danach wird es zu `:latest`, und der alte Container hält an.
+  Scheitert der Build, meldet `doup` `'<container>' was not touched` und endet mit
+  Exit 1 — die Instanz läuft weiter auf dem alten Stand. Scheitert dagegen das
+  Modul-Update nach dem Tausch, ist der Container **nicht** gestartet; dann
+  Ursache beheben und erneut `doup -s NAME`.
+- **Release-Manager nicht erreichbar (seit 5.27.1):** `release manager ... FAILED`
+  plus WARNING im Abschlussblock; gebaut wird auf dem bisherigen `release.file`.
+- **`--no-cache`** baut ohne BuildKit-Cache — nur nötig, wenn ein Image ohne
+  Dateisystem herauskommt (meist ein Virenscanner, siehe
+  [Troubleshooting](08-troubleshooting.md#de-16-troubleshooting)).
+- **Fortschritt (seit 5.28.0):** Während des Modul-Updates zeigt die Zeile einen
+  Balken mit Zähler und dem gerade geladenen Modul. Mit `-v`, in einer Pipe oder
+  unter Cron bleibt die Ausgabe wie bisher.
+- **`--type N` fragt nicht nach.** Neutralisieren schreibt Mailserver, geplante
+  Aktionen und Schnittstellen der Datenbank um; auf einem Live-System fällt damit
+  alles aus, was sendet. `doup -s live-odoo --type N` läuft sofort los.
 
 ### Server ohne jede Konfiguration
 
@@ -179,6 +200,35 @@ hier wird vorher eine `.bak_<Zeitstempel>` geschrieben, und der Schreibvorgang
 wird verweigert, sobald sich sonst irgendeine Einstellung ändern würde.
 
 <a id="de-sizing"></a>
+### Pull-Update: der Server holt sich Updates selbst
+
+Statt dass jemand `doup` startet, kann der Release-Manager ein Update für eine
+Instanz einplanen; der Server fragt alle 5 Minuten nach (`ownerp_pull_update.py`
+im Wartungs-Cron). Es braucht **keine eingehende Verbindung**. Ein Auftrag
+enthält nur Daten, nie Befehle, und wird gegen den Server geprüft:
+Datenbankname, gleiche Odoo-Hauptversion, Image unter dem erlaubten Präfix,
+Downloads nur als `*.zip` unter einer https-Adresse. Ein Auftrag, der das nicht
+erfüllt, wird gemeldet und nie ausgeführt.
+
+1. Im Release-Manager: Instanz → Reiter Update → „Neues Update-Token“ (wird nur
+   einmal angezeigt), kopieren.
+2. Auf dem Server als root zwei Zeilen in `/root/.config/myodoo-docker/.env`:
+   `RM_PULL_URL=https://releasemanager.example.com` und
+   `RM_PULL_TOKEN_<CONTAINER>=<token>` (Containername in Großbuchstaben, jedes
+   andere Zeichen als `_`, z. B. `RM_PULL_TOKEN_LIVE_ODOO`).
+3. `ups`, dann `docron --no-input` (abgeschaltete Jobs notieren),
+   `/root/setup-maintenance-cron.sh`, danach diese Jobs mit `docron` wieder
+   abschalten — die Vorlage stellt den Zeitplan des Repositorys her.
+4. Prüfen: `~/ownerp_pull_update.py --check` listet die eingerichteten
+   Instanzen und spricht mit niemandem.
+5. Im Release-Manager das Pull-Update für die Instanz einschalten.
+
+Optional in derselben `.env`: `RM_PULL_MODULE_HOST` (Host, von dem die Zips kommen
+dürfen; Standard: der Host des Release-Managers) und `RM_PULL_IMAGE_PREFIX`
+(Standard `myodoo/`). Ohne `RM_PULL_URL` und Token tut das Skript nichts und gibt
+nichts aus. Protokoll: `/var/log/ownerp-pull-update.log`. Exitcode `0` nichts zu
+tun oder erledigt, `1` Auftrag gescheitert oder abgewiesen, `2` Konfigurationsfehler.
+
 ### Sizing: Worker, Speicher, PostgreSQL
 
 Wer will, lässt `doup` die Worker-Zahl, die Speichergrenzen und die
@@ -403,11 +453,33 @@ containers:
 ```
 
 Useful options: `doup --validate` (check config), `-s CONTAINER` (single
-container), `-v` (verbose). **Proxy customers:** `defaults.proxy` and
+container), `-v` (verbose), `--no-cache` (build without cache). **Proxy customers:** `defaults.proxy` and
 `pre_build_files` in the YAML, daemon proxy via `getScripts.py --proxy-check`.
 **Test instance:** `install_modules: [eq_module_a, eq_module_b]` on the container (one line) names
 modules the test playbooks (`Dockerfiles/playbooks`) install after restoring a live backup;
 `doup` ignores the key. Set it with `wizup` (menu 4), in `konsole` or by hand.
+
+### What a run does, and what remains after a failure
+
+- **Build first, swap afterwards (since 5.27.0).** The new image is built as
+  `<image>:doup-candidate` and verified while the old container keeps running.
+  Only then is it tagged `:latest` and the old container stopped. If the build
+  fails, `doup` reports `'<container>' was not touched` and exits 1 — the
+  instance keeps running on the old state. If instead the module update fails
+  after the swap, the container is **not** running; fix the cause and run
+  `doup -s NAME` again.
+- **Release manager unreachable (since 5.27.1):** `release manager ... FAILED`
+  plus a WARNING in the closing block; the build uses the previous
+  `release.file`.
+- **`--no-cache`** builds without the BuildKit cache — only needed when an image
+  comes out with no filesystem (usually a virus scanner, see
+  [Troubleshooting](08-troubleshooting.md#en-16-troubleshooting)).
+- **Progress (since 5.28.0):** during the module update the line shows a bar
+  with a counter and the module being loaded. With `-v`, in a pipe or under cron
+  the output is unchanged.
+- **`--type N` does not ask.** Neutralizing rewrites the database's mail
+  servers, scheduled actions and interfaces; on a live system everything that
+  sends stops working. `doup -s live-odoo --type N` starts at once.
 
 ### A server with no configuration at all
 
@@ -533,6 +605,34 @@ would leave every container unreachable through its published port. A
 any other setting would change.
 
 <a id="en-sizing"></a>
+### Pull update: the server fetches updates itself
+
+Instead of someone starting `doup`, the release manager can schedule an update
+for an instance; the server asks every 5 minutes (`ownerp_pull_update.py` in the
+maintenance cron). **No inbound connection** is needed. A job carries data
+only, never commands, and is checked against the server: database name, same
+Odoo major version, image under the allowed prefix, downloads only as `*.zip`
+below one https address. A job that does not pass is reported and never run.
+
+1. In the release manager: instance → tab Update → "New update token" (shown
+   once), copy it.
+2. On the server, as root, two lines in `/root/.config/myodoo-docker/.env`:
+   `RM_PULL_URL=https://releasemanager.example.com` and
+   `RM_PULL_TOKEN_<CONTAINER>=<token>` (container name upper-cased, every other
+   character `_`, e.g. `RM_PULL_TOKEN_LIVE_ODOO`).
+3. `ups`, then `docron --no-input` (note which jobs are switched off),
+   `/root/setup-maintenance-cron.sh`, then switch those jobs off again with
+   `docron` — the template restores the repository's schedule.
+4. Check: `~/ownerp_pull_update.py --check` lists the configured instances and
+   talks to nobody.
+5. In the release manager, enable the pull update for the instance.
+
+Optional in the same `.env`: `RM_PULL_MODULE_HOST` (host the zips may come from;
+default: the release manager's host) and `RM_PULL_IMAGE_PREFIX` (default
+`myodoo/`). Without `RM_PULL_URL` and a token the script does nothing and prints
+nothing. Log: `/var/log/ownerp-pull-update.log`. Exit code `0` nothing to do or
+done, `1` job failed or refused, `2` configuration error.
+
 ### Sizing: Workers, Memory, PostgreSQL
 
 If you want, `doup` computes the worker count, the memory limits and the

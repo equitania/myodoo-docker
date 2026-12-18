@@ -1,5 +1,41 @@
 # Release Notes
 
+## Docs: the task guides in docs/usage catch up with the tools (18.12.2026)
+
+*docs/usage/02 · 03 · 04 · 05 · 06 · 08 · 09 · ReadMe.md · usage/AGENT.md*
+
+The backup guide still said the restore was "being redone" two months after the
+test-restore playbooks shipped, and `pgup` and the pull update appeared in no guide
+at all — only in the reference table.
+
+### Changed
+
+- **05 Backup and Restore:** the restore section now leads with the odoodev
+  playbooks (generator, data states, `passwort-setzen.py`, the limits: no `.gpg`,
+  filestore required); manual restores and `ownerp_migrate.py --from-docker` follow.
+  New: `--only-db`, the 02:00 full / 14:00 SQL-only schedule (4.15.0), removal of
+  leftover staging directories, `wizbk`, and the wizard's `sizing`/`install_modules`
+  exceptions.
+- **03 PostgreSQL:** `pg-local-deploy.sh` role question (1.5.0) and
+  `--non-interactive` (1.6.0); a new section on `pgup`. The hint on
+  `exec /app/bin/boot: no such file` names the virus scanner instead of a "Docker 29
+  store bug" — also in the README's guide table.
+- **04 Updates:** what a run does on failure (build first, swap afterwards;
+  unreachable release manager), `--no-cache`, the progress bar, `--type N` asking
+  nothing, and a step-by-step section on the pull update.
+- **06 Maintenance:** the cron table lists all nine jobs; muting a readiness
+  finding with `ownerp_mute.py`.
+- **08 Troubleshooting:** six cases — backups refused on a Debian 13 RAM-disk
+  `/tmp`, fail2ban banning the installer, hardening backups acting as live
+  configuration, a lost nginx.org source, stage-suffixed custom modules silently
+  skipped, an unreachable release manager.
+- **09 Reference:** current versions for getScripts, server_hardening,
+  server-readiness, odoo_build_cache, setup-maintenance-cron and fr-local-deploy;
+  a row for `passwort-setzen.py`.
+- **02 nginx:** a pointer that `ups` keeps nginx from nginx.org current.
+- **Capability card:** a refused pull-update job is reported to the release
+  manager with exit code 2; the agent itself exits 1.
+
 ## Docs: COMPONENTS.md covers every script; fr-local-deploy.sh gets a version header (18.12.2026)
 
 *docs/COMPONENTS.md · scripts/fr-local-deploy.sh 1.0.0 · usage/AGENT.md*

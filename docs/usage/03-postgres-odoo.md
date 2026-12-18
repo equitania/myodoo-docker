@@ -29,6 +29,23 @@ Netzwerk (`live-db-net`), Compose-File (`<basis>/live-db-deploy/docker-compose.y
 und startet den Container. Eine neue Instanz läuft als Benutzer `postgres`
 mit UID 5432; das Skript legt ihn auch auf dem Host an. Details: [scripts/README_pg-local-deploy.md](../../scripts/README_pg-local-deploy.md).
 
+**Rolle und Speicherwerte (seit 1.5.0):** Das Skript fragt die Rolle (`live`,
+`test`, `demo` oder `none`) und holt die Speicherwerte von `ownerp_sizing.py`
+für den ganzen Host; eine Rolle im `sizing:`-Block der Instanz gewinnt. Schlägt
+das fehl, gelten die vier festen Profile.
+
+**Ohne Rückfragen (seit 1.6.0)** — für Cron, Ansible oder einen Aufruf aus der
+Ferne. Das Passwort kommt aus einer Datei mit Modus 0600 (erste Zeile), nie von
+der Kommandozeile; ein vorhandener Container ohne `--recreate` endet mit Exit 1:
+
+```fish
+~/myodoo-docker/scripts/pg-local-deploy.sh --non-interactive --name test-db \
+    --version 17.12 --password-file /root/.config/pg.pw --role test
+```
+
+Weitere Optionen: `--basedir`, `--user`, `--db`, `--users N` (bei `live`),
+`--profile`, `--port`, `--ssl`, `--pgvector`, `--recreate`.
+
 > ⚠️ **Erfahrungswert (db_sslmode):** In der `odoo.conf` des Odoo-Images muss
 > `db_sslmode = prefer` stehen. Mit `require` verweigert Odoo die Verbindung
 > zu einem PostgreSQL ohne SSL („server does not support SSL, but SSL was
@@ -95,8 +112,34 @@ Die `odoo.conf` je Instanz zeigt per `db_host` auf den DB-Container
 >   auf allen Interfaces — jeder im LAN umgeht dann nginx, SSL und
 >   Security-Header.
 > - Schlägt der Start mit `exec /app/bin/boot: no such file or directory`
->   fehl, obwohl das Build-Verzeichnis korrekt ist → fast immer der
->   Docker-29-Store-Bug, siehe [Troubleshooting](08-troubleshooting.md#de-16-troubleshooting).
+>   fehl, obwohl das Build-Verzeichnis korrekt ist → fast immer ein
+>   Virenscanner, der `/var/lib/docker` überwacht (hohler Image-Layer), siehe
+>   [Troubleshooting](08-troubleshooting.md#de-16-troubleshooting).
+
+### PostgreSQL später auf den neuesten Patch-Stand heben (pgup)
+
+`pgup` (`ownerp_pg_update.py`) hebt einen Datenbank-Container auf das neueste
+Patch-Release **derselben Hauptversion**, auf der Debian-Basis, die er schon hat
+— ein Basiswechsel würde die Sortierung von Texten ändern. Vorher entsteht ein
+Backup (Datenbanken aus `container2backup.yaml` über `dobk --sql-only --only-db`,
+andere als eigener `pg_dump` unter `<deploy-verzeichnis>/pre-update/`). Die
+Odoo-Container der Datenbank werden für den Wechsel angehalten und nach der
+Prüfung wieder gestartet; scheitert etwas, wird zurückgebaut.
+
+```fish
+pgup --json                                  # nur lesen: Container, Versionen, Pläne
+pgup --container live-db --dry-run           # Plan zeigen, nichts ändern
+pgup --container live-db                     # ausführen (fragt einmal nach)
+pgup --container live-db --no-input          # ohne Terminal: so und nicht anders
+echo $status                                 # 0 fertig/nichts zu tun, 1 gescheitert und zurückgebaut, 2 braucht den Operator
+pgup --rollback live-db                      # zurück auf den geparkten alten Container
+```
+
+Ein mit `docker run` angelegter Alt-Container wird dabei in eine Compose-Datei
+überführt. Der alte Container bleibt als `<name>-pre-<version>` geparkt und
+wird vom Werkzeug **nie entfernt** — das geschieht später von Hand, nach
+Prüfung und mit genauem Namen. `--rollback` für ein Update, das älter als
+7 Tage ist, verlangt zusätzlich `--force`.
 
 ---
 
@@ -124,6 +167,23 @@ network (`live-db-net`), a compose file
 instance runs as user `postgres` with UID 5432; the script creates that user on
 the host as well.
 Details: [scripts/README_pg-local-deploy.md](../../scripts/README_pg-local-deploy.md).
+
+**Role and memory values (since 1.5.0):** the script asks the role (`live`,
+`test`, `demo` or `none`) and takes the memory values from `ownerp_sizing.py`
+for the whole host; a role in the instance's `sizing:` block wins. If that
+fails, the four fixed profiles apply.
+
+**Without prompts (since 1.6.0)** — for cron, Ansible or a remote call. The
+password comes from a file with mode 0600 (first line), never from the command
+line; an existing container without `--recreate` exits 1:
+
+```fish
+~/myodoo-docker/scripts/pg-local-deploy.sh --non-interactive --name test-db \
+    --version 17.12 --password-file /root/.config/pg.pw --role test
+```
+
+Further options: `--basedir`, `--user`, `--db`, `--users N` (with `live`),
+`--profile`, `--port`, `--ssl`, `--pgvector`, `--recreate`.
 
 > ⚠️ **Lesson learned (db_sslmode):** The `odoo.conf` inside the Odoo image
 > must contain `db_sslmode = prefer`. With `require`, Odoo refuses to talk to
@@ -191,5 +251,31 @@ Each instance's `odoo.conf` points at its DB container via `db_host`
 >   listen on all interfaces — anyone on the LAN bypasses nginx, SSL and the
 >   security headers.
 > - If the start fails with `exec /app/bin/boot: no such file or directory`
->   although the build directory is correct → almost always the Docker 29
->   store bug, see [Troubleshooting](08-troubleshooting.md#en-16-troubleshooting).
+>   although the build directory is correct → almost always a virus scanner
+>   watching `/var/lib/docker` (a hollow image layer), see
+>   [Troubleshooting](08-troubleshooting.md#en-16-troubleshooting).
+
+### Moving PostgreSQL to the newest patch release later (pgup)
+
+`pgup` (`ownerp_pg_update.py`) moves a database container to the newest patch
+release of **the same major version**, on the Debian base it already runs — a
+base change would alter how text is sorted. A backup comes first (databases in
+`container2backup.yaml` through `dobk --sql-only --only-db`, others as an own
+`pg_dump` below `<deploy dir>/pre-update/`). The Odoo containers on the
+database are stopped for the switch and started again after verification; if
+anything fails, the switch is rolled back.
+
+```fish
+pgup --json                                  # read only: containers, versions, plans
+pgup --container live-db --dry-run           # show the plan, change nothing
+pgup --container live-db                     # run it (asks once)
+pgup --container live-db --no-input          # without a terminal: this form only
+echo $status                                 # 0 done/nothing to do, 1 failed and rolled back, 2 needs the operator
+pgup --rollback live-db                      # back to the parked old container
+```
+
+A legacy container created with `docker run` is converted to a compose file on
+the way. The old container stays parked as `<name>-pre-<version>` and is
+**never removed** by the tool — that happens later by hand, after checking and
+by its exact name. `--rollback` for an update older than 7 days also needs
+`--force`.

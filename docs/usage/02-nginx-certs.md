@@ -23,6 +23,12 @@ Ohne sie schlägt `nginx -t` fehl — deshalb **vor** dem ersten Vhost:
 ~/myodoo-docker/scripts/deploy-nginx-base.sh --dry-run  # nur anzeigen
 ```
 
+nginx selbst kommt von nginx.org (über `bootstrap.sh`) und bleibt aktuell: `ups`
+repariert die Paketquelle, wenn ein Release-Upgrade sie abgeschaltet hat, und
+aktualisiert nginx samt Modulen mit Rückbau bei Fehler (getScripts 9.40.0); `chk`
+meldet den Stand als Prüfung `nginx_repo`. Einzelheiten:
+[Updates](04-updates.md#de-10-schritt-8-updates-einrichten-edupdoup).
+
 > ⚠️ **Erfahrungswert (PID-File-Falle):** `nginx -t` kann `/run/nginx.pid`
 > leer (neu) anlegen. Die Standard-Unit von nginx.org reloaded über
 > `kill -s HUP $(cat /run/nginx.pid)` — mit leerer Datei schlägt der Reload
@@ -107,6 +113,12 @@ Without them `nginx -t` fails — so run this **before** the first vhost:
 ~/myodoo-docker/scripts/deploy-nginx-base.sh            # incl. nginx.conf (backup + validation + rollback)
 ~/myodoo-docker/scripts/deploy-nginx-base.sh --dry-run  # report only
 ```
+
+nginx itself comes from nginx.org (through `bootstrap.sh`) and stays current:
+`ups` repairs the package source when a release upgrade switched it off, and
+upgrades nginx and its modules with a rollback on failure (getScripts 9.40.0);
+`chk` reports the state as the `nginx_repo` check. Details:
+[Updates](04-updates.md#en-10-step-8-set-up-updates-edupdoup).
 
 > ⚠️ **Lesson learned (pid file trap):** `nginx -t` can (re)create
 > `/run/nginx.pid` empty. The stock nginx.org unit reloads via

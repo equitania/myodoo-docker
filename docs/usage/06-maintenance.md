@@ -27,6 +27,12 @@ Wartungsjobs als `/etc/cron.d/myodoo-maintenance` (inkl. logrotate):
 | 03:00 | `cleanup-weblogs.py` — DSGVO-Weblog-Rotation (7 Tage) |
 | 04:30 | `nightly-cleanup.sh` — speicherbasierter Container-Neustart |
 | Mo 06:00 | `server-readiness.py --quiet` — Konfigurations-Drift-Report |
+| So 03:30 | `odoo_build_cache.py gc` — Release-Archive entfernen, die 30 Tage niemand brauchte |
+| alle 5 Min. | `ownerp_pull_update.py` — Pull-Update; ohne `RM_PULL_URL` und Token still ([Updates](04-updates.md)) |
+
+Seit getScripts 9.35.0 legt `ups` die Datei selbst an, sobald Docker da ist.
+Einzelne Jobs schaltet `docron --disable JOB` / `--enable JOB` um; die Zeile
+bleibt dabei erhalten.
 
 Entfernen mit `--remove`. Details zum Nightly-Cleanup:
 [scripts/NIGHTLY_CLEANUP.md](../../scripts/NIGHTLY_CLEANUP.md).
@@ -46,6 +52,17 @@ Der wöchentliche Readiness-Report schreibt bewusst **kein** Logfile: `--quiet`
 gibt nichts aus, solange alles in Ordnung ist, sodass Cron per `MAILTO=root`
 ausschließlich bei tatsächlicher Abweichung eine Mail schickt. Den vollen
 Bericht jederzeit auf Zuruf: `chk`.
+
+**Befunde, die auf einem Host bewusst nicht zutreffen** — etwa die Firewall-Prüfung
+auf einem Server hinter einer Firmen-Firewall —, werden stummgeschaltet statt
+ignoriert. Die Prüfung läuft weiter und steht im vollen Bericht, zählt aber nicht
+mehr; der Grund ist Pflicht:
+
+```fish
+~/ownerp_mute.py hardening_firewall --reason "Firmen-Firewall vor dem Server"
+chk --muted                                   # was auf diesem Host stummgeschaltet ist
+~/ownerp_mute.py --unmute hardening_firewall
+```
 
 > **Prüfen statt raten:** Nach diesem Schritt beantwortet `chk` die Frage, ob
 > der Server vollständig eingerichtet ist. Genau dafür existiert das Werkzeug —
@@ -146,6 +163,12 @@ maintenance jobs as `/etc/cron.d/myodoo-maintenance` (incl. logrotate):
 | 03:00 | `cleanup-weblogs.py` — GDPR weblog rotation (7 days) |
 | 04:30 | `nightly-cleanup.sh` — memory-based container restart |
 | Mon 06:00 | `server-readiness.py --quiet` — configuration drift report |
+| Sun 03:30 | `odoo_build_cache.py gc` — remove release archives nobody needed for 30 days |
+| every 5 min | `ownerp_pull_update.py` — pull update; silent without `RM_PULL_URL` and a token ([Updates](04-updates.md)) |
+
+Since getScripts 9.35.0 `ups` installs the file itself once Docker is present.
+Single jobs are switched with `docron --disable JOB` / `--enable JOB`; the line
+stays in place.
 
 Remove with `--remove`. Nightly cleanup details:
 [scripts/NIGHTLY_CLEANUP.md](../../scripts/NIGHTLY_CLEANUP.md).
@@ -163,6 +186,17 @@ hand: `~/myodoo-docker/scripts/setup-maintenance-cron.sh --neutralise-legacy`.
 The weekly readiness report deliberately writes **no** logfile: `--quiet` prints
 nothing while everything is fine, so cron mails via `MAILTO=root` only on actual
 drift. For the full report at any time: `chk`.
+
+**Findings that deliberately do not apply on a host** — for example the firewall
+check on a server behind a corporate firewall — are muted rather than ignored.
+The check keeps running and stays in the full report, but no longer counts; a
+reason is required:
+
+```fish
+~/ownerp_mute.py hardening_firewall --reason "corporate firewall in front"
+chk --muted                                   # what is muted on this host
+~/ownerp_mute.py --unmute hardening_firewall
+```
 
 > **Check instead of guessing:** After this step, `chk` answers whether the
 > server is fully set up. That is exactly what the tool exists for — on servers

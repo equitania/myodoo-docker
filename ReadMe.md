@@ -240,7 +240,7 @@ zweisprachig, jede für sich lesbar:
 | [05 Backup und Restore](docs/usage/05-backup-restore.md) | `edbk`, `dobk`, Aufbewahrung, Verschlüsselung, Wiederherstellung, Notfall |
 | [06 Wartung und optionale Komponenten](docs/usage/06-maintenance.md) | Wartungs-Cron, Bereitschaftsprüfung, FastReport, Debian-Major-Upgrade |
 | [07 Betrieb hinter HTTP-Proxy](docs/usage/07-proxy.md) | Server, die nur über einen Firmen-Proxy ins Internet dürfen |
-| [08 Troubleshooting](docs/usage/08-troubleshooting.md) | Symptom → Ursache → Lösung, inklusive der Docker-≥-29-Fallen |
+| [08 Troubleshooting](docs/usage/08-troubleshooting.md) | Symptom → Ursache → Lösung, inklusive hohler Images durch Virenscanner |
 | [09 Skript- und Shell-Referenz](docs/usage/09-reference.md) | Alle Skripte mit Aufruf, alle fish-Aliase nach Kategorie |
 
 - [scripts/README_BackUp.md](scripts/README_BackUp.md) — Backup-System (Konfiguration, Kompression, Automatisierung)
@@ -512,7 +512,7 @@ bilingual, each readable on its own:
 | [05 Backup and Restore](docs/usage/05-backup-restore.md) | `edbk`, `dobk`, retention, encryption, restoring, emergencies |
 | [06 Maintenance and Optional Components](docs/usage/06-maintenance.md) | Maintenance cron, readiness check, FastReport, Debian major upgrade |
 | [07 Operation Behind an HTTP Proxy](docs/usage/07-proxy.md) | Servers that may only reach the internet through a corporate proxy |
-| [08 Troubleshooting](docs/usage/08-troubleshooting.md) | Symptom → cause → fix, including the Docker ≥ 29 traps |
+| [08 Troubleshooting](docs/usage/08-troubleshooting.md) | Symptom → cause → fix, including hollow images caused by virus scanners |
 | [09 Script and Shell Reference](docs/usage/09-reference.md) | Every script with its invocation, every fish alias by category |
 
 - [scripts/README_BackUp.md](scripts/README_BackUp.md) — backup system (configuration, compression, automation)

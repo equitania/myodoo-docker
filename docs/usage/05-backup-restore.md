@@ -19,9 +19,24 @@ Service-Verzeichnisse (nginx, letsencrypt, docker-builds) — gesteuert über
 ```bash
 edbk    # YAML bearbeiten
 dobk    # Voll-Backup ausfuehren
-dobk --sql-only
+dobk --sql-only                      # nur die Datenbanken, ohne Filestore
+dobk --sql-only --only-db live_odoo  # nur diese Datenbank (wiederholbar)
+wizbk   # Datenbank-Eintrag geführt aufnehmen oder ändern
 llbk    # Backup-Verzeichnis ansehen (/opt/backups/docker)
 ```
+
+`--only-db NAME` (seit 4.14.0) sichert nur die genannten Datenbanken — ohne
+Dienste, ohne Off-Site-Sync und ohne Bereinigung alter Archive. Ein unbekannter
+Name wird abgelehnt, bevor etwas beginnt. So sichert auch `pgup` eine Datenbank
+vor dem PostgreSQL-Update.
+
+**Zeitplan (seit 4.15.0):** Der Wartungs-Cron sichert um 02:00 alles und um
+14:00 nur die Datenbanken (`--sql-only`). Die Daten haben damit einen
+Wiederherstellungspunkt von 12 Stunden, die Anhänge von 24 Stunden, und auf der
+Platte liegt nur noch etwa die Hälfte der Filestore-Kopien. Die Bereinigung
+behält immer das neueste **vollständige** Archiv jeder Datenbank, auch bei
+`retention_days` 0 oder 1. `ups` stellt bestehende Server um, solange die
+14:00-Zeile unverändert ist.
 
 Beispiel (Vorlage: `scripts/container2backup.yaml`):
 
@@ -68,6 +83,9 @@ databases:
   lässt einen zweiten Start mit Exit `1` enden, ohne etwas zu schreiben. Ein
   fehlgeschlagenes Dienst-Backup überspringt dessen Aufbewahrung und beendet
   den Lauf mit Exit `1`.
+- **Reste abgebrochener Läufe (seit 4.15.0).** Zwischenverzeichnisse, die ein
+  abgebrochener Lauf in `temp_path` hinterlassen hat, entfernt der nächste Lauf
+  beim Start — nur unter der Sperre und nur, wenn sie älter als eine Stunde sind.
 - `chk` zeigt die Prüfung **Backup growth**: Sie rechnet die Archive bei voller
   Aufbewahrung gegen den freien Platz und warnt vor verwaisten
   `*_dockerbackup_*`-Serien, die die Aufbewahrung nie löscht (z. B. nach einer
@@ -110,8 +128,9 @@ Host-Ports, die mit nichts kollidieren dürfen. `wiz` führt stattdessen durch
 die Felder:
 
 ```bash
-wiz                                  # Menü: 1) Instanz aufnehmen  2) Feld ändern
-python3 ~/ownerp_wizard.py --update ~/docker2update.yaml
+wiz                                  # fragt: Update- oder Backup-Konfiguration
+wizup                                # docker2update.yaml: 1) Instanz aufnehmen  2) Feld ändern
+wizbk                                # container2backup.yaml: Datenbank aufnehmen oder ändern
 ```
 
 Der Assistent liest die Konfiguration, **bevor** er etwas fragt, und schlägt
@@ -140,8 +159,9 @@ Assistent bietet an, ihn leer anzulegen (mehr nicht — befüllt wird er beim
 ersten `doup`).
 
 > **Was `wiz` bewusst nicht tut:** Er **entfernt nie einen Eintrag**, und er
-> bearbeitet nur einzelne Werte. Listen und Unterblöcke (`pre_build_files`,
-> `proxy`) zeigt er an, ändert sie aber nicht — dafür bleibt `edup` (mcedit)
+> bearbeitet nur einzelne Werte — mit zwei einzeiligen Ausnahmen, dem
+> `sizing`-Block und der Liste `install_modules` (`wizup`, Menü 4). Andere Listen
+> und Unterblöcke (`pre_build_files`, `proxy`) zeigt er an, ändert sie aber nicht — dafür bleibt `edup` (mcedit)
 > zuständig. Ohne Terminal verweigert er den Start, ist also für Cronjobs
 > ungeeignet und dort auch nicht nötig.
 
@@ -151,16 +171,57 @@ lädt die Maske die Liste neu, damit die neue Instanz sofort auswählbar ist.
 <a id="de-13-restore--notfall"></a>
 ## Restore & Notfall
 
-Die Wiederherstellung wird neu aufgesetzt; `restore-zip.sh` ist seit
-29.09.2026 nicht mehr Teil des Repositorys und wird nicht mehr ausgeliefert.
-Bereits verteilte Kopien in `/root` bleiben bis zum Ersatz liegen. Bis dahin
-gelten die manuellen Schritte in
-[scripts/README_BackUp.md](../../scripts/README_BackUp.md) (Abschnitt
-„Wiederherstellung von Odoo-Datenbank Backups“).
+### Testsystem aus dem Live-Backup neu aufsetzen
 
-Typischer Anwendungsfall: Live-Backup als Test-DB einspielen, danach im
-Container `neutralize` ausführen (Mails/Cron deaktivieren). Für manuelle
-Container-Updates ohne `doup` (Fallback):
+Der häufigste Fall — das neueste Live-Backup als Testsystem einspielen — läuft
+über die odoodev-Playbooks in `~/myodoo-docker/Dockerfiles/playbooks` (odoodev
+ab 0.75.7). Sie ersetzen das zurückgezogene `restore-zip.sh` (seit 29.09.2026
+nicht mehr ausgeliefert). Das Live-System wird dabei nicht berührt; gelesen wird
+nur das Backup, das `dobk` geschrieben hat.
+
+```fish
+cd ~/myodoo-docker/Dockerfiles/playbooks
+python3 generate.py --version 18 --out ~/playbooks   # Werte aus beiden YAML-Konfigurationen
+mkdir -p /opt/backups/restore-tmp
+cp passwort-setzen.py ~/playbooks/
+cd ~/playbooks
+odoodev run neutral.yaml --dry-run                   # zeigt die Schritte, ändert nichts
+odoodev run neutral.yaml
+```
+
+Jedes Playbook endet mit einer neutralisierten Datenbank: geplante Aktionen und
+Mailserver aus, Bankanbindung entfernt. Wählbar ist nur der **Datenzustand**:
+
+| Playbook | Danach in der Datenbank |
+|---|---|
+| `neutral.yaml` | alle Live-Daten, neutralisiert |
+| `anonym.yaml` | zusätzlich personenbezogene Daten durch Fantasiewerte ersetzt |
+| `anonym-leer.yaml` | zusätzlich Chatter-Nachrichten und Anhänge gelöscht |
+| `stammdaten.yaml` | Bewegungsdaten gelöscht, Stammdaten bleiben (Lagerbestände null) |
+| `vorlage.yaml` | zusätzlich Kunden, Lieferanten und Kontakte gelöscht |
+| `passwoerter.yaml` | setzt ein gemeinsames Passwort für alle Benutzer (vorher einmal `python3 passwort-setzen.py`) |
+
+Optionen des Generators, u. a.: `--install-modules a,b` (Module nach jedem
+Restore installieren, sonst aus `install_modules` in `docker2update.yaml`),
+`--ebics` (EBICS abschalten und deinstallieren), `--no-anonymize-companies`
+(Firmennamen bleiben echt, odoodev ≥ 0.80.0), `--safety-backup` (Testsystem
+vorher sichern, dazu `wiederherstellen.yaml`). **Verschlüsselte Backups (`.gpg`)
+können die Playbooks nicht lesen**, und das Live-Backup muss den Filestore
+enthalten. Alle Einzelheiten:
+[Dockerfiles/playbooks/ANLEITUNG.md](../../Dockerfiles/playbooks/ANLEITUNG.md).
+
+### Andere Wiederherstellungen
+
+Ein Backup von Hand zurückspielen — auf das Live-System, ein verschlüsseltes
+Archiv oder ein einzelnes Format — beschreibt
+[scripts/README_BackUp.md](../../scripts/README_BackUp.md) (Abschnitt
+„Wiederherstellung von Odoo-Datenbank Backups“). Eine noch in `/root`
+liegende Kopie von `restore-zip.sh` ist veraltet und nicht mehr zu verwenden.
+
+Sind beide YAML-Konfigurationen verloren, baut
+`~/ownerp_migrate.py --from-docker` sie aus den laufenden Containern neu auf
+(erst `--dry-run`, danach `doval`). Für manuelle Container-Updates ohne `doup`
+(Fallback):
 [docs/MANUAL_DOCKER_UPDATE_GUIDE.md](../MANUAL_DOCKER_UPDATE_GUIDE.md).
 
 ---
@@ -178,9 +239,23 @@ service directories (nginx, letsencrypt, docker-builds) — driven by
 ```bash
 edbk    # edit the YAML
 dobk    # run a full backup
-dobk --sql-only
+dobk --sql-only                      # databases only, no filestore
+dobk --sql-only --only-db live_odoo  # just this database (repeatable)
+wizbk   # add or change a database entry, guided
 llbk    # list the backup directory (/opt/backups/docker)
 ```
+
+`--only-db NAME` (since 4.14.0) backs up only the named databases — without
+services, off-site sync or the cleanup of old archives. An unknown name is
+refused before anything starts. This is also how `pgup` backs up a database
+before a PostgreSQL update.
+
+**Schedule (since 4.15.0):** the maintenance cron backs up everything at 02:00
+and only the databases at 14:00 (`--sql-only`). The data thus has a 12-hour
+recovery point, the attachments a 24-hour one, and the disk holds about half
+the filestore copies. Retention always keeps the newest **full** archive of
+every database, even with `retention_days` 0 or 1. `ups` moves existing servers
+over as long as their 14:00 line is unchanged.
 
 Example (template: `scripts/container2backup.yaml`):
 
@@ -225,6 +300,9 @@ databases:
 - **One run at a time.** An exclusive lock (`/run/lock/container2backup.lock`)
   makes a second start exit `1` without writing anything. A failed service
   backup skips that service's retention and makes the run exit `1`.
+- **Leftovers of aborted runs (since 4.15.0).** Staging directories an aborted
+  run left in `temp_path` are removed by the next run at start — only under the
+  lock and only when older than one hour.
 - `chk` shows the check **Backup growth**: it projects the archives at full
   retention against the free space and warns about orphaned
   `*_dockerbackup_*` series that retention never deletes (for example after a
@@ -265,8 +343,9 @@ existing block and changing twelve values, two of them host ports that must
 not collide with anything already in the file. `wiz` walks the fields instead:
 
 ```bash
-wiz                                  # menu: 1) add an instance  2) change a field
-python3 ~/ownerp_wizard.py --update ~/docker2update.yaml
+wiz                                  # asks: update or backup configuration
+wizup                                # docker2update.yaml: 1) add an instance  2) change a field
+wizbk                                # container2backup.yaml: add or change a database
 ```
 
 The assistant reads the configuration **before** it asks anything and proposes
@@ -294,8 +373,9 @@ instance, and the assistant offers to create it empty (nothing more — it is
 populated by the first `doup`).
 
 > **What `wiz` deliberately does not do:** it **never removes an entry**, and
-> it edits single values only. Lists and sub-blocks (`pre_build_files`,
-> `proxy`) are shown but not changed — those stay with `edup` (mcedit). It
+> it edits single values only — with two single-line exceptions, the `sizing`
+> block and the `install_modules` list (`wizup`, menu 4). Other lists and
+> sub-blocks (`pre_build_files`, `proxy`) are shown but not changed — those stay with `edup` (mcedit). It
 > refuses to start without a terminal, so it is unsuitable for cron jobs, and
 > unnecessary there.
 
@@ -306,13 +386,54 @@ away.
 <a id="en-13-restore--emergency"></a>
 ## Restore & Emergency
 
-The restore is being redone; `restore-zip.sh` has not been part of the
-repository or delivered since 29.09.2026. Copies already in `/root` stay
-until the replacement exists. Until then, follow the manual steps in
-[scripts/README_BackUp.md](../../scripts/README_BackUp.md) (section
-"Restoring Odoo Database Backups").
+### Rebuild the test system from the live backup
 
-Typical use case: restore the live backup as the test DB, then run
-`neutralize` in the container (disables mails/cron). For manual container
-updates without `doup` (fallback):
+The most common case — restoring the newest live backup as the test system —
+runs through the odoodev playbooks in `~/myodoo-docker/Dockerfiles/playbooks`
+(odoodev 0.75.7 or newer). They replace the withdrawn `restore-zip.sh` (no
+longer delivered since 29.09.2026). The live system is not touched; only the
+backup `dobk` wrote is read.
+
+```fish
+cd ~/myodoo-docker/Dockerfiles/playbooks
+python3 generate.py --version 18 --out ~/playbooks   # values from both YAML configurations
+mkdir -p /opt/backups/restore-tmp
+cp passwort-setzen.py ~/playbooks/
+cd ~/playbooks
+odoodev run neutral.yaml --dry-run                   # shows the steps, changes nothing
+odoodev run neutral.yaml
+```
+
+Every playbook ends with a neutralized database: scheduled actions and mail
+servers off, bank connection removed. Only the **data state** is a choice:
+
+| Playbook | Afterwards in the database |
+|---|---|
+| `neutral.yaml` | all live data, neutralized |
+| `anonym.yaml` | personal data additionally replaced by made-up values |
+| `anonym-leer.yaml` | chatter messages and attachments additionally deleted |
+| `stammdaten.yaml` | transactions deleted, master data kept (stock levels zero) |
+| `vorlage.yaml` | customers, suppliers and contacts additionally deleted |
+| `passwoerter.yaml` | sets one common password for all users (run `python3 passwort-setzen.py` once first) |
+
+Generator options include `--install-modules a,b` (install modules after every
+restore, otherwise taken from `install_modules` in `docker2update.yaml`),
+`--ebics` (switch EBICS off and uninstall it), `--no-anonymize-companies` (real
+company names stay, odoodev ≥ 0.80.0) and `--safety-backup` (save the test
+system first, plus `wiederherstellen.yaml`). **The playbooks cannot read
+encrypted backups (`.gpg`)**, and the live backup must contain the filestore.
+All details (German):
+[Dockerfiles/playbooks/ANLEITUNG.md](../../Dockerfiles/playbooks/ANLEITUNG.md).
+
+### Other restores
+
+Restoring a backup by hand — onto the live system, from an encrypted archive or
+a particular format — is described in
+[scripts/README_BackUp.md](../../scripts/README_BackUp.md) (section
+"Restoring Odoo Database Backups"). A copy of `restore-zip.sh` still lying in
+`/root` is outdated and must not be used.
+
+When both YAML configurations are lost, `~/ownerp_migrate.py --from-docker`
+rebuilds them from the running containers (`--dry-run` first, then `doval`).
+For manual container updates without `doup` (fallback):
 [docs/MANUAL_DOCKER_UPDATE_GUIDE.md](../MANUAL_DOCKER_UPDATE_GUIDE.md).
