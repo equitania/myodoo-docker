@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
-# local-deploy.sh — interaktives lokales Deploy-Skript für fr-api.
+# fr-local-deploy.sh — interaktives lokales Deploy-Skript für fr-api.
+#
+# Version: 1.0.0 — 18.12.2026
 #
 # Bash-Portierung von local-deploy.fish. Verhalten 1:1 identisch.
 #

@@ -1,5 +1,33 @@
 # Release Notes
 
+## Docs: COMPONENTS.md covers every script; fr-local-deploy.sh gets a version header (18.12.2026)
+
+*docs/COMPONENTS.md · scripts/fr-local-deploy.sh 1.0.0 · usage/AGENT.md*
+
+`docs/COMPONENTS.md` says it holds the feature set and version of every script, but
+three headings were behind, seven changes around 19.11.2026 were missing, and a
+dozen scripts had no section at all.
+
+### Changed
+
+- **Brought up to date:** `container2backup.py` 4.15.0 (one full backup a day,
+  leftover staging directories removed, retention keeps the newest full archive),
+  `server-readiness.py` 1.19.0 (`nginx_repo`), `server_hardening.py` 1.13.0/1.13.1
+  (nginx.org in unattended-upgrades, backups out of the live directories),
+  `getScripts.py` 9.40.0 (nginx.org kept current) and 9.42.0 (backup schedule
+  migration), the retired-scripts cleanup, `odoo_build_cache.py` 1.7.2, and the
+  cron overview at login. The getScripts list no longer claims it configures ZSH.
+- **Removed:** the section on `update_docker_myodoo.py`, which left the repository
+  with the switch to Fish (7.0.0). Sections renumbered.
+- **New sections:** `bootstrap.sh`, `setup-maintenance-cron.sh` with the cron
+  template, `pg-local-deploy.sh`, `fr-local-deploy.sh`, `deploy-nginx-base.sh`,
+  `ngx-conf-wizard.sh`, `nginx-cert-guard.py`, `ssl-renew.sh`, `cleanup-weblogs.py`,
+  `nightly-cleanup.sh`, `dist-upgrade-debian.sh`, `check_docker_volumes.sh`,
+  `build_odoo.py` and `bin/boot`.
+- **`fr-local-deploy.sh` 1.0.0:** first version header (the only delivered script
+  without one); the comment still named it `local-deploy.sh`. No behaviour change.
+- **Capability card:** `nightly-cleanup.sh` defaults to `MEMORY_THRESHOLD=80`, not 90.
+
 ## Docs: capability card and README brought up to the current toolkit (18.12.2026)
 
 *usage/AGENT.md · ReadMe.md · scripts/README_BackUp.md · docs/usage/09-reference.md*

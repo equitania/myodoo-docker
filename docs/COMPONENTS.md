@@ -15,7 +15,9 @@ in this repository, stay in `CLAUDE.md`.
 - **Purpose**: Main installation and update script
 - **Features**:
   - **Follows a rewritten history on GitHub** (v9.43.0, 05.12.2026): `recover_rewritten_history()` runs when `git pull` fails because the branches diverged (stderr names a fast-forward; timeouts and network errors never trigger it). It fetches `origin/<branch>` with `+refs/heads/<b>:refs/remotes/origin/<b>` and resets onto it only when HEAD is listed in `history-rewrite.map` on that branch (`<sha256(old ID)> <new ID>`, written at rewrite time from filter-repo's commit-map by `~/.claude/scripts/history_rewrite_map.py`; forty zeros = dropped) and the new ID is part of the branch, HEAD is `refs/heads/<branch>`, no merge/rebase/cherry-pick/bisect is unfinished, nothing tracked is modified or hidden with skip-worktree/assume-unchanged, and no untracked/ignored file sits where the branch adds one. Old HEAD kept as `refs/getscripts/before-history-rewrite-<stamp>`. No map → no reset, no claim. A refused reset keeps the old warning plus the reason. The commit list now reads `before..after` instead of `HEAD@{1}..HEAD`, and after a rewrite only what follows the old HEAD's rewritten twin
+  - **Carries the new backup schedule to existing servers** (v9.42.0, 19.11.2026): `migrate_backup_schedule()` turns the old second full run at 14:00 into `--sql-only`, but only when the installed cron file still carries the old template's comment and an untouched `0 14 … container2backup.py` line — a rescheduled line, extra options, a parked line or a 14:00 run an operator set back to full stay as they are. The old file is saved to `/var/backups/myodoo-docker` first; the result is byte-identical to a fresh install
   - **Leaves an SCCS-managed shell configuration alone** (v9.41.0, 19.11.2026): `sccs_manages()` skips `copy_fish_configuration()` / `copy_starship_configuration()` when the target home is not owned by root and holds `~/.config/sccs/config.yaml` (unless `fish_config` / `starship_config` say `enabled: false`); install summary `fish config: skipped`. Before, `ups` overwrote same-named conf.d files and pruned every other `NN-name.fish` in a developer's account. `/root` always gets the ownERP configuration
+  - **Keeps nginx from nginx.org current** (v9.40.0, 19.11.2026): repairs the nginx.org apt source when no active entry names the current release (a release upgrade leaves only `nginx.list.distUpgrade`/`nginx.list~`), then upgrades nginx and every installed `nginx-module-*` in one apt call, checks `nginx -t` and the service, and reinstalls the previous exact versions on failure. A distribution nginx (version without `~`) is never switched, only reported with the interim mitigation. nginx counts as installed only in dpkg state `ii`; apt and dpkg run under the C locale because their output is parsed. Silent when nothing is to do
   - **Delivers `ownerp_pg_update.py`** (v9.39.0, 18.11.2026): in the `copy_scripts()` list and in `RESTRICTED_DOCKER_SCRIPTS`; fish alias `pgup` (`33-aliases-backup.fish`) and a row in the login overview
   - **Delivers `ownerp_sizing.py`** (v9.38.0, 09.11.2026): in the `copy_scripts()` list and in `RESTRICTED_DOCKER_SCRIPTS` (restricted Docker tier); fish alias `dosize` (`33-aliases-backup.fish` 2.1.0) and a row in the login overview
   - Legacy root-crontab lines neutralised on every run (v9.37.0, 09.11.2026):
@@ -265,8 +267,9 @@ in this repository, stay in `CLAUDE.md`.
     warnings and errors reach the screen; every INFO line and all child
     process output (apt, git, curl) go to `~/getscripts.log`. A failed command
     puts the tail of its output back on screen. `ups -v` forwards the flag
+  - **Removes withdrawn scripts on every pass** (v9.18.0, 13.08.2026): `RETIRED_SCRIPTS` maps each script this project once delivered and has since withdrawn (`ownerp_tui.py`, `.ownerp_tui_default`) to the reason, and every run removes it from `$HOME` and logs what replaced it. Taking a name off `copy_scripts()` alone stopped the delivery but left the old copy behind; `cleanup_legacy.txt` runs only on a fresh Fish installation. Strictly files this project delivered — never a customer's own file
   - Installs all dependencies and tools
-  - Configures ZSH with extensive aliases
+  - Configures the Fish shell with Starship and the ownERP aliases and functions (ZSH/Oh-My-Zsh until 7.0.0)
   - Sets up Docker management environment
   - Supports branch-specific installations
   - Includes smart version checking and caching
@@ -274,9 +277,20 @@ in this repository, stay in `CLAUDE.md`.
   - Detects Hetzner DNS issues with DigitalOcean
   - Supports systemd-resolved, resolvconf, and direct DNS config
 
-#### 2. container2backup.py (v4.14.0)
+#### 2. container2backup.py (v4.15.0)
+- **One full backup a day** (v4.15.0, 19.11.2026): the cron template runs the full
+  backup at 02:00 and `--sql-only` at 14:00 — a 12-hour recovery point for the
+  data, 24 hours for attachments, about half the filestore copies on disk
+  (`getScripts.py` 9.42.0 migrates existing servers). Retention always keeps the
+  newest **full** archive of every database: with `retention_days` 0 or 1 the
+  cleanup after a 14:00 run would otherwise delete the only archive that still
+  has the filestore. Staging directories of killed runs are removed from
+  `temp_path` at start, before any free-space check — only while holding the run
+  lock, only `<name>_<YYYYMMDD>_<HHMMSS>[_xxxxxxxx]` directories older than one
+  hour that are empty or hold `dump.sql`/`filestore`; symlinks are unlinked, never
+  followed. Without the lock it only warns
 - **`--only-db NAME`** (v4.14.0, 18.11.2026): repeatable; backs up just the named
-  databases (no services). An unknown name is refused before the lock or any
+  databases (no services, no off-site sync, no retention cleanup). An unknown name is refused before the lock or any
   file is created. `ownerp_pg_update.py` uses it for the backup before a
   PostgreSQL switch.
 - **No staging on a RAM disk** (v4.13.0, 13.11.2026): Debian 13 mounts `/tmp`
@@ -349,15 +363,7 @@ in this repository, stay in `CLAUDE.md`.
     matches the mode, and leftover `<db>_<timestamp>` staging directories
     under `temp_path` are reported as a WARNING (never removed)
 
-#### 3. update_docker_myodoo.py (v4.0.6)
-- **Purpose**: Automated Docker container updates
-- **Features**:
-  - YAML/CSV configuration support
-  - Container health checks
-  - Automated restart management
-  - Module updates for Odoo
-
-#### 4. update_docker_odoo.py (v5.31.0)
+#### 3. update_docker_odoo.py (v5.31.0)
 - **Purpose**: Automated Docker container updates for v16+ Odoo instances
   (image rebuild, container re-creation, module update), driven by
   `docker2update.yaml`
@@ -580,13 +586,15 @@ in this repository, stay in `CLAUDE.md`.
   installation is patched by hand when it needs them — together with the
   directory, because the `COPY` fails without it
 
-#### 5. odoo_build_cache.py (v1.8.0)
+#### 4. odoo_build_cache.py (v1.8.0)
 - **Purpose**: Host-side cache of Odoo release archives, shared by every instance
 - **Why**: `build_odoo.py` runs inside the build container and re-downloads all
   several hundred archives on every build; the Docker layer holding them is
   removed by the `docker system prune -f` after each `doup`
 - **Cache key is the file name** — release archives carry their version, so a
   name that is present is by definition the right content (no revalidation)
+- **An archive listed twice in `release.file`** (v1.7.2, 20.11.2026) no longer
+  crashes `sync`; the duplicate is linked once
 - **Commands**: `sync <build-dir> [--reference <repo Dockerfile>]` (called by
   update_docker_odoo.py before the build), `gc [--days 30]` (weekly via cron),
   `stats`
@@ -654,7 +662,7 @@ in this repository, stay in `CLAUDE.md`.
   carry both instructions **and** the `ca-certificates/` directory beside them —
   a `COPY` without its directory would break every fresh build
 
-#### 6. ownerp_validate.py (v1.4.0)
+#### 5. ownerp_validate.py (v1.4.0)
 - **`install_modules` list** (v1.4.0, 20.11.2026): optional per container; a list of strings matching `^[a-z0-9_]+$` (the same rule as odoodev's `server.install`) (wrong type or bad name = error with the line number, a repeated name = warning, an empty list is fine). `doup` ignores the key; the test-instance playbooks read it
 - **`sizing:` block schema** (v1.3.0): `profile` (live | test | demo), `users`, and the seven override keys (`workers`, `max_cron_threads`, `limit_memory_soft_mb`, `limit_memory_hard_mb`, `db_maxconn`, `pg_shared_buffers_mb`, `pg_max_connections`), asserted equal to `OVERRIDE_KEYS` in `ownerp_sizing.py`
 - **v1.2.0 (09.11.2026):** knows the container2backup keys `exclude` (list of
@@ -681,7 +689,7 @@ in this repository, stay in `CLAUDE.md`.
 - **`update_docker_odoo.py --validate` and `container2backup.py --validate`**
   both delegate to it
 
-#### 7. ownerp_wizard.py (v1.4.0)
+#### 6. ownerp_wizard.py (v1.4.0)
 - **Purpose**: Guided editing of `docker2update.yaml` **and**
   `container2backup.yaml` — add an entry, or change one field of an existing
   one. `wiz` asks which file, `wizup`/`wizbk` go straight there
@@ -746,7 +754,7 @@ in this repository, stay in `CLAUDE.md`.
   cannot run Textual still needs it — but an operator who does not know about
   `konsole` keeps coming back to a field-at-a-time prompt
 
-#### 8. ownerp_cron.py (v1.2.0)
+#### 7. ownerp_cron.py (v1.2.0)
 - **Purpose**: Overview and guided editing of `/etc/cron.d/myodoo-maintenance` —
   the backup, cert-renewal, DNS-guard and cleanup jobs an ownERP server runs
 - **`--enable`/`--disable` switch every cron line of a script at once**
@@ -796,7 +804,7 @@ in this repository, stay in `CLAUDE.md`.
   `setup-maintenance-cron.sh` restores the repository schedule and discards the
   customisation — that is its job, and the tool says so before it writes
 
-#### 9. ownerp_migrate.py (v1.6.1)
+#### 8. ownerp_migrate.py (v1.6.1)
 - **v1.6.1 (13.11.2026):** the generated `container2backup.yaml` stages in
   `/var/tmp/odoo_backup` instead of the tmpfs `/tmp` of Debian 13.
 - **v1.6.0 (27.10.2026):** Docker present but no container at all is a fresh
@@ -868,7 +876,7 @@ in this repository, stay in `CLAUDE.md`.
   script can convert nothing there; `--from-docker` is the whole answer for
   those hosts, and both readiness checks now point at it
 
-#### 10. ownerp_state.py (v1.1.3)
+#### 9. ownerp_state.py (v1.1.3)
 - **Purpose**: The whole server on one page — instances, backup ages,
   maintenance jobs, readiness checks. Started with `dostat`; stage 1 of the
   console design in `docs/superpowers/specs/2026-08-13-ownerp-console-design.md`
@@ -901,7 +909,7 @@ in this repository, stay in `CLAUDE.md`.
 - **Exit code** `0` clean / `1` needs attention / `2` broken, plus `--json`, so
   cron and monitoring never parse the text
 
-#### 11. ownerp_console.py (v1.4.0)
+#### 10. ownerp_console.py (v1.4.0)
 - **Purpose**: The ownERP console — server state and configuration editing in
   a full-screen interface. Started with `konsole`; stage 3 (last) of
   `docs/superpowers/specs/2026-08-13-ownerp-console-design.md`
@@ -987,9 +995,13 @@ in this repository, stay in `CLAUDE.md`.
   precisely because it never starts anything, and a 20-minute backup behind a
   keystroke would need all three
 
-#### 12. Login command overview (fish)
+#### 11. Login command overview (fish)
 - **`fish/functions/linux/ownerp-help.fish`** prints the dozen commands an
   operator actually needs; `help` is aliased to it
+- **Maintenance cron below the panel** (`50-prompt.fish` 1.5.0, 23.11.2026):
+  `docron --brief` — which jobs are on, their schedule, when each last ran.
+  Same once-per-session gate as the panel; nothing for a restricted user, without
+  `ownerp_cron.py`, or before the cron file is installed
 - **Footer line for single-module updates** (1.8.0, 06.12.2026): `single
   modules: doup -s NAME --modules MOD · --install MOD` under the table, also in
   the restricted panel when doup is delivered there. A flag gets a line, not a
@@ -1011,7 +1023,7 @@ in this repository, stay in `CLAUDE.md`.
 - **No `odoodev` line** (14.08.2026): that CLI is workstation tooling and this
   panel is what an operator needs on a server
 
-#### 13. docker_table.py (v1.2.0)
+#### 12. docker_table.py (v1.2.0)
 - **Purpose**: `docker ps` and `docker images` as readable tables — the renderer
   behind `dps`, `dpsall` and `dpi`
 - **Why it exists**: the aliases piped `docker ps --format table` into `sort`,
@@ -1054,7 +1066,7 @@ in this repository, stay in `CLAUDE.md`.
   `<project>` would print a name `docker network inspect` does not recognise,
   the same failure the port column was built to avoid
 
-#### 14. check_dockerimage_odoo.py (v3.5.0)
+#### 13. check_dockerimage_odoo.py (v3.5.0)
 - **Purpose**: Sets the build folder's `FROM` line from the release file (owns
   that line — `odoo_build_cache.py` never touches it), and since v3.4.0 checks
   the build context before the build gets to fail on it
@@ -1101,7 +1113,7 @@ in this repository, stay in `CLAUDE.md`.
   `update_dockerfile()` ran `sed -i` unconditionally and died in
   `CalledProcessError`
 
-#### 15. ownerp_mute.py (v1.0.0)
+#### 14. ownerp_mute.py (v1.0.0)
 - **Purpose**: Mark a readiness finding as true but not applicable on this
   host — permanently, with a reason. `chk --muted` lists them, `konsole` →
   System → `[m]` sets them
@@ -1155,7 +1167,11 @@ in this repository, stay in `CLAUDE.md`.
   risk an expiry would guard against — a mute nobody remembers — is already
   covered by the visible `[MUTED]` line and the count in every summary
 
-#### 16. server-readiness.py (v1.18.1)
+#### 15. server-readiness.py (v1.19.0)
+- **v1.19.0 (19.11.2026):** new check `nginx_repo` — SKIP without nginx, WARN for
+  the distribution package or a pending update, FAIL without an active nginx.org
+  source for the current release; fix: `ups`. nginx counts as installed only in
+  dpkg state `ii`, and `apt-cache policy` runs under the C locale.
 - **v1.18.1 (18.11.2026):** the stale-tooling check `script_versions` also compares `ownerp_pg_update.py` (`pgup`).
 - **`odoo_sizing`** (v1.18.0): only on hosts with a `sizing:` block (otherwise SKIP). FAIL when the current configuration plus PostgreSQL exceeds RAM; WARN when over budget, above budget or with plan warnings; OK with a note listing deviations. Fix line: `dosize`
 - **v1.17.0 (09.11.2026):** new check `backup_capacity` ("Backup growth").
@@ -1283,7 +1299,21 @@ in this repository, stay in `CLAUDE.md`.
   job that in fact never ran. See `ownerp_cron.py` above, which fixes the
   backup's location for the same reason
 
-#### 17. server_hardening.py (v1.12.0)
+#### 16. server_hardening.py (v1.13.1)
+- **Backups out of the live directories** (v1.13.1, 19.11.2026): `backup_file()`
+  wrote its copy next to the file, and five of those directories are read as a
+  whole — apt loaded `20auto-upgrades.backup_<ts>` after `20auto-upgrades`, so the
+  OLD settings won; systemd, modprobe, augenrules and sysctl applied the old copy
+  alongside the new one. Backups now go to
+  `/var/backups/myodoo-docker/hardening/<original path>.backup_<ts>`, and every
+  `--apply` first moves copies an older version left in `apt.conf.d`, `sysctl.d`,
+  `modprobe.d`, `audit/rules.d` and `docker.service.d` there (exact
+  `.backup_YYYYMMDD_HHMMSS` marker only). An audit still writes nothing
+- **nginx.org in unattended-upgrades** (v1.13.0, 19.11.2026): the drop-in allows
+  `origin=nginx,codename=${distro_codename}` and passes
+  `--force-confdef --force-confold` (a modified `nginx.conf` otherwise makes
+  unattended-upgrades skip the package). The audit FAILs when nginx.org nginx is
+  installed and the drop-in lacks the origin
 - **SSH port change as a transition** (v1.12.0, 27.10.2026):
   `--ssh-transition begin` makes sshd listen on the old *and* the new port
   (`_rewrite_ports()` replaces every `Port` line, `sshd -t` on a temp file,
@@ -1377,7 +1407,7 @@ in this repository, stay in `CLAUDE.md`.
   list rather than importing it — that script must keep running without
   PyYAML — so a test holds both equal
 
-#### 18. ownerp_pull_update.py (v1.0.0)
+#### 17. ownerp_pull_update.py (v1.0.0)
 - **Purpose**: Pull-update agent. The release manager never connects to the
   server; this script asks it whether an update is due for an instance here
   and carries it out with `update_docker_odoo.py --release-file`. Delivered to
@@ -1411,7 +1441,7 @@ in this repository, stay in `CLAUDE.md`.
   update token", shown once)
 - **Tests**: `tests/test_ownerp_pull_update.py`
 
-#### 19. Dockerfiles/playbooks (generate.py v1.8.0, passwort-setzen.py v1.0.0)
+#### 18. Dockerfiles/playbooks (generate.py v1.8.0, passwort-setzen.py v1.0.0)
 - **Purpose**: Rebuild the test instance (`test-odoo` / `test-db`) from the
   newest `live-odoo` backup with odoodev server playbooks (odoodev ≥ 0.75.7),
   Odoo 16, 18 and 19. Replaces the withdrawn `restore-zip.sh` path
@@ -1450,7 +1480,7 @@ in this repository, stay in `CLAUDE.md`.
   mail server afterwards is Odoo's neutralization placeholder (host `invalid`)
 - **Not readable by server.restore**: encrypted (`.gpg`) and SQL-only backups
 
-#### 20. ownerp_sizing.py (v1.0.0)
+#### 19. ownerp_sizing.py (v1.0.0)
 - **Purpose**: Sizing assistant. Computes workers, cron threads, memory limits,
   `db_maxconn` and PostgreSQL memory for the whole host from one budget, with a
   reason for every value. Started with `dosize`; imported by `update_docker_odoo.py`
@@ -1496,7 +1526,7 @@ in this repository, stay in `CLAUDE.md`.
   memory settings from `ownerp_sizing.py pg --json` as an override block after
   the base profile; any failure falls back to the four fixed profiles
 
-#### 21. ownerp_pg_update.py (v1.0.0)
+#### 20. ownerp_pg_update.py (v1.0.0)
 - **Purpose**: PostgreSQL patch update (`pgup`). Moves database containers to the
   newest patch release of their major version, always on the Debian base the
   container already runs (a base change alters text collation; the plain
@@ -1521,3 +1551,217 @@ in this repository, stay in `CLAUDE.md`.
   could not be printed goes to `~/pg-deploy/state/pgup-lost-terminal.log`
 - **Exit codes**: 0 done or nothing to do, 1 failed and rolled back, 2 failed or
   needs the operator
+
+#### 21. bootstrap.sh (v1.16.0)
+- **Purpose**: Out-of-the-box initializer for a fresh Debian 12/13 or Ubuntu
+  20.04–26.04 server; OS and codename come from `os-release`. Idempotent, no
+  destructive operations
+- **Stages** (each switchable with an `INSTALL_*=0` variable): self-install to
+  `/opt`; base packages and the `en_US.UTF-8` locale (minimal images); Docker CE
+  from the Docker repository with the `overlay2` storage driver pinned **for
+  speed** (cold Odoo build 14 s against 37 s, warm 0–1 s against 35–36 s on the
+  containerd store, whose build cache does not survive `doup`'s prune;
+  `DOCKER_STORAGE_DRIVER=""` opts out); nginx from nginx.org; certbot; UFW
+  (installed, deliberately **disabled**); fail2ban baseline; unattended-upgrades;
+  `python3-yaml`/`python3-dotenv` via apt; clone of this repository and
+  `getScripts.py` (`RUN_GETSCRIPTS=0` skips it, which is how `ups` calls it)
+- **Docker smoke test**: a two-line image is built and run after the install — a
+  daemon that exports images with no filesystem passes every other check.
+  `DOCKER_SMOKE_TEST=0` disables it
+- **nginx unit drop-ins** (v1.9.0): `Restart=on-failure` (the nginx.org unit ships
+  `Restart=no`, so a start that fails while apt swaps glibc/openssl leaves nginx
+  down); `ExecReload` via `$MAINPID`, because `nginx -t` truncates `/run/nginx.pid`.
+  `certbot.timer` is pinned to 03:00, clear of the 06:00–07:00 apt window.
+  Applied to existing installs on a re-run
+- **fail2ban never bans the installer** (v1.16.0, 24.11.2026): on its first start
+  fail2ban reads the journal back over `findtime`, and the operator's own mistyped
+  passwords banned them mid-bootstrap. The baseline `ignoreip` now carries the
+  `ALLOWED_IP_<n>` values of the `.env` and the addresses of every SSH session
+  logged in at that moment; malformed values are dropped. A re-run rewrites a
+  `jail.local` that carries the bootstrap's marker line (lifting such a ban); one
+  written by `server_hardening.py` or by hand is left alone
+- **Usage**: the one-liner from the repository README, or `./scripts/bootstrap.sh`;
+  overrides `REPO_BRANCH`, `REPO_URL`, `INSTALL_NGINX`, `INSTALL_CERTBOT`,
+  `INSTALL_DOCKER`, `INSTALL_UFW`, `INSTALL_FAIL2BAN`, `INSTALL_UNATTENDED`,
+  `INSTALL_PYTHON_DEPS`, `RUN_GETSCRIPTS`, `SELF_INSTALL`
+
+#### 22. setup-maintenance-cron.sh (v1.4.1) and myodoo-maintenance.cron
+- **Purpose**: installs the maintenance jobs declaratively as
+  `/etc/cron.d/myodoo-maintenance` plus `/etc/logrotate.d/myodoo-maintenance`.
+  Idempotent; a re-run refreshes both files. `ups` runs it once by itself when
+  the cron file is missing and Docker is present (getScripts 9.35.0)
+- **Jobs** (the template is authoritative): `container2backup.py` 02:00 full and
+  14:00 `--sql-only`; `nginx-cert-guard.py --check --apply` 23:50; `ssl-renew.sh`
+  00:00; `cleanup-weblogs.py` 03:00; `nightly-cleanup.sh` 04:30;
+  `server-readiness.py --quiet` Monday 06:00; `odoo_build_cache.py gc` Sunday
+  03:30; `ownerp_pull_update.py` every 5 minutes
+- **Options**: `--remove` uninstalls both files; `--neutralise-legacy` only comments
+  out root-crontab lines for jobs the cron.d file runs actively (marker
+  `#OWNERP-MOVED-TO-CRON.D# `, crontab saved to
+  `/var/backups/myodoo-docker/crontab-root.<ts>` first) — also done after every
+  install and by `ups` on every run (getScripts 9.37.0). A job parked with
+  `docron --disable` is not moved; lines are never deleted, other users'
+  crontabs never touched. `SCRIPT_DIR=/path` when the scripts are not in `/root`
+- **Does not check** whether `container2backup.yaml` exists or certificates are
+  issued: the backup job exits cleanly without a config, `ssl-renew.sh` is a no-op
+  without certificates. Single jobs are switched with `docron`
+
+#### 23. pg-local-deploy.sh (v1.6.0)
+- **Purpose**: deploy a PostgreSQL container on the host (compose file, network,
+  conf profile, optional self-signed SSL), mirroring the Ansible playbook for
+  servers without Semaphore
+- **Non-interactive** (v1.6.0, 27.11.2026): `--non-interactive --name N --version V
+  --password-file F` (mode 0600, first line) `[--basedir D] [--user U] [--db DB]
+  [--role live|test|demo|none [--users N]] [--profile P] [--port P] [--ssl]
+  [--pgvector] [--recreate]`; an existing container without `--recreate` exits 1
+- **Sizing** (v1.5.0): asks the role and takes the memory values from
+  `ownerp_sizing.py pg --json` (a role in the instance's `sizing:` block wins);
+  on any failure the four fixed profiles `2cpu4gb|2cpu8gb|4cpu16gb|8cpu32gb` apply
+- **Fixed user and version suggestion** (v1.4.0): a new instance runs as
+  `postgres:5432` (compose `user:`, host user created, never changed); a re-deploy
+  keeps the PGDATA owner. The newest patch release per major version is suggested
+  from Docker Hub. `PGDATA` is set explicitly, because `postgres:18+` refuses a
+  mount at `/var/lib/postgresql/data` it does not use
+- **pgvector is opt-in** (v1.3.0): Odoo 19 Enterprise installs its AI module in
+  every new database when the server offers `vector`. `y` builds
+  `postgres-pgvector:<version>` from `postgres:<version>` plus the distribution
+  package; a re-deploy without pgvector exits 1 when a database uses `vector`
+- **Healthcheck** (v1.2.2): `pg_isready -d postgres` — without `-d` every check logs
+  a FATAL for a database named after the user. Older containers need recreating
+- → `scripts/README_pg-local-deploy.md`
+
+#### 24. fr-local-deploy.sh (v1.0.0)
+- **Purpose**: deploy the FastReport API container under
+  `/opt/fast-report/<name>/{Reports,ReportsData,Logfiles,settings}/`, the same
+  volume layout as production; mirrors the Ansible playbook. Version header added
+  on 18.12.2026 — the script had none before
+- **Interactive**: container name, port, registry token, image tag (suggested from
+  the registry's tag list after the token, Enter takes the newest), optional new
+  admin/superuser/JWT secrets
+- **Non-interactive** (19.11.2026): `--non-interactive --name N --port P
+  --token-file F [--basedir D] [--tag T] [--recreate]` — never prompts; the token
+  only from a mode-600 file or `FR_REGISTRY_TOKEN`, never from argv; newest
+  release tag without `--tag`; generated credentials go to
+  `settings/generated-credentials.txt` (0600), never to stdout. An existing
+  container is left alone (exit 0) unless `--recreate`
+- **Fixed user**: the image runs as `frapi` UID/GID 10000 (fixed at build time, the
+  entrypoint drops privileges via gosu — a compose `user:` would break it); the
+  script only creates the matching host user
+- **Mount path by tag** (16.11.2026): only a tag with a leading year before 2026
+  gets `/app/fr_api/wwwroot`; newer years and unversioned tags get `/app/wwwroot`
+- **Security**: no shared baked-in secrets (generated per deployment),
+  `appsettings.json` 0600, `docker login --password-stdin`, whitelist validation
+  of container name and tag, an image-content audit after the pull. Needs GNU tools
+
+#### 25. deploy-nginx-base.sh (v1.3.0)
+- **Purpose**: roll out the files every vhost from `nginx-set-conf` includes —
+  `nginxconfig.io/security.conf`, `nginxconfig.io/general.conf`,
+  `html/custom_50x.html` — because a missing include makes `nginx -t` fail for the
+  whole server. Run once per server, before the first vhost
+- **Main `nginx.conf`**: replaced safely — backup, `nginx -t`, rollback on failure.
+  Host-specific `load_module` lines are carried over (dynamic modules are
+  installed per host). A pre-flight `nginx -t` runs before anything is written, so
+  a config broken beforehand is reported as such, not rolled back
+- **Options**: `--no-main-conf` · `--dry-run` · `--src DIR` (default
+  `scripts/nginx/`) · `--dest DIR` (default `/etc/nginx`). Non-zero exit on a
+  failed reload
+
+#### 26. ngx-conf-wizard.sh (v1.1.0)
+- **Purpose**: interactive builder for the `nginx-set-conf` YAML in
+  `$HOME/docker-builds/ngx-conf/`, which `ngxset` deploys: pick a template, answer
+  its questions, "one more?", write, optionally deploy
+- Templates and YAML keys mirror `nginx-set-conf` (`port`, `cert_name`, `cert_key`,
+  `pollport`, `grpcport`, `redirect_domain`, `auth_file`, `allowed_ips`,
+  `backend_ip`, `root_path`, `disable_domain_listen`, `enable_http3`); every value
+  that ends up in the YAML is whitelist-validated. Behind NAT bind the local IP
+  the wizard lists, never the public DNS address
+- Interactive only — no flags, not for cron or CI
+
+#### 27. nginx-cert-guard.py (v1.2.0)
+- **Purpose**: keep nginx up when one customer vhost breaks (a missing certificate,
+  or a `listen <hostname>` whose DNS moved away), and warn early when a domain
+  stops pointing at this server
+- `--reconcile [--start]`: when `nginx -t` fails, quarantine the offending vhost(s)
+  (`<domain>.conf` → `<domain>.conf.disabled`) until nginx tests clean, then start.
+  A mass-failure guard rolls back instead of disabling every customer on a global
+  fault. `ssl-renew.sh` starts nginx through it
+- `--check [--apply]`: resolve each vhost's domain; after
+  `GUARD_FAIL_THRESHOLD` consecutive failures quarantine it (only with `--apply`)
+  and send an alert mail. A domain that also appears in a `listen` directive is
+  acted on at the first failing run (v1.2.0, 13.08.2026: one moved A record took
+  all ten vhosts of a host down — bindability, not resolvability, is what matters)
+- `--list` · `--restore DOMAIN` · `--dry-run` · `--nginx-conf-dir DIR` ·
+  `--state-file FILE`. Alert mail settings (`ALERT_EMAIL_TO/FROM`,
+  `ALERT_SMTP_*`) from `/root/.config/myodoo-docker/.env`. Log
+  `/var/log/nginx-cert-guard.log`
+
+#### 28. ssl-renew.sh (v1.3.0)
+- `certbot renew` daily from the maintenance cron; nginx is stopped **only** when a
+  certificate is actually due (certbot's pre/post hooks fire only then), so a
+  normal day has no downtime
+- For standalone certificates the pre-hook frees port 80; the post-hook brings
+  nginx back through `nginx-cert-guard.py --reconcile --start` (v1.2.0), so one
+  broken vhost cannot keep the server down; falls back to `systemctl start nginx`
+  without the guard. Log `/var/log/ssl-renew.log`
+
+#### 29. cleanup-weblogs.py (v2.0.0)
+- Rotates `/var/log/nginx/*.log` to `*.log<YESTERDAY>.bak`, then `nginx -s reopen`;
+  removes backups older than 7 days (access logs hold personal IP addresses —
+  GDPR). An `fcntl` lock prevents parallel runs
+- `--clear-cache` additionally empties the nginx proxy and FastCGI caches (off by
+  default). Log `/var/log/cleanup-weblogs.log`
+
+#### 30. nightly-cleanup.sh (v1.1.0)
+- Restarts only containers whose memory use from `docker stats` exceeds
+  `MEMORY_THRESHOLD` percent (default 80), with
+  before/after reporting. Order: FastReport independently; Odoo stop → PostgreSQL
+  restart → `pg_isready` → Odoo start. Afterwards `journalctl --vacuum-time`
+- Env: `MEMORY_THRESHOLD=80` · `DRY_RUN=1`. Cron 04:30, log
+  `/var/log/nightly-cleanup.log` → `scripts/NIGHTLY_CLEANUP.md`
+
+#### 31. dist-upgrade-debian.sh (v1.0.0)
+- Guided in-place Debian major upgrade: rewrites the codename in every apt source
+  (`sources.list`, `*.list`, `*.sources`), then the phased upgrade from the release
+  notes. Current codename auto-detected and mapped to the next release; an
+  optional `CODENAME` argument overrides it
+- Refuses on Ubuntu (`do-release-upgrade`); backs up every sources file to
+  `~/history/<timestamp>/`; asks before starting (`--yes` skips) and before the
+  reboot; keeps existing conffiles on conflict. Run inside screen/tmux, with a
+  snapshot ready
+
+#### 32. check_docker_volumes.sh (v1.0.0)
+- Lists every Docker volume with the containers that reference it (`dkvol`).
+  Reads only; no flags
+
+#### 33. build_odoo.py (v2.8.0)
+- **Purpose**: runs inside the image build (copied into each build folder from
+  `Dockerfiles/v16|v18|v19-odoo/`); downloads the release named in `release.file`
+  and builds the server. Archives pre-fetched by `odoo_build_cache.py` are
+  bind-mounted and used first
+- **Custom modules**: every `*custom_modules.zip` in the build folder is extracted
+  (v2.4.0; the generic archive first, customer-specific ones override).
+  v2.8.0 (14.12.2026) also takes a lowercase stage suffix
+  (`xy_custom_modules_test.zip`, pattern `custom_modules(_[a-z]+)?\.zip$`); next to
+  a suffixed archive the unsuffixed one of the same name is skipped with a
+  WARNING, two suffixes of one name stop the build. Older versions silently
+  dropped suffixed archives
+- **Downloads**: transient failures (refused/reset, timeouts, 5xx) retried 5× with
+  exponential backoff, ~45 s (v2.5.0); 404/403 fail at once. A missing archive
+  fails the build (v2.6.0); all failures are listed at the end, three in a row
+  abort early. Env: `BUILD_ODOO_RETRIES`, `BUILD_ODOO_RETRY_BACKOFF`,
+  `BUILD_ODOO_FAILURE_LIMIT`, `BUILD_ODOO_ALLOW_PARTIAL=1` (the only way to ship an
+  image with modules missing)
+
+#### 34. bin/boot (v2.6.0 for Odoo 16/18, v2.9.0 for Odoo 19)
+- **Purpose**: the container entrypoint; accepts exactly `start | update |
+  neutralize`. The two numbering lines are separate — 2.6.0 (v16/v18) and 2.9.0
+  (v19) are the same feature level
+- **Proxy and password** (2.4.0 / 2.7.0): `su - odoo` keeps `PGPASSWORD` and the
+  proxy variables `docker run` passes; before, Odoo on a proxy host could not
+  register the database
+- **Exit status** (2.5.0 / 2.8.0): Odoo's own exit status is passed on; before, an
+  update that logged "Failed to initialize database" ended with 0
+- **Module selection** (2.6.0 / 2.9.0): reads `ODOO_UPDATE_MODULES` /
+  `ODOO_INSTALL_MODULES` from `doup --modules/--install` and prints a confirmation
+  line; without it `doup` treats the image as updating everything. `doup` syncs
+  `bin/boot` into the build folder itself
