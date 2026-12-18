@@ -1,5 +1,31 @@
 # Release Notes
 
+## Docs: capability card and README brought up to the current toolkit (18.12.2026)
+
+*usage/AGENT.md · ReadMe.md · scripts/README_BackUp.md · docs/usage/09-reference.md*
+
+The capability card still described `ownerp_tui.py`/`tui`, withdrawn on 13.08.2026, in five
+places — an agent reading it would have proposed a command that no longer exists. The README
+named versions from the summer and none of the tools added since October.
+
+### Changed
+
+- **Capability card:** the TUI is gone from the table, the recipes and the guardrails;
+  `konsole` and `dostat` have rows of their own. New rows for `ownerp_mute.py`,
+  `ownerp_migrate.py`, `odoo_build_cache.py`, `docker_table.py` (`dps`/`dpsall`/`dpi`), the
+  playbook generator and `passwort-setzen.py`, the image build chain and the fish helpers.
+  `doup` loses `--dns-optimize` (removed long ago) and gains `--no-cache`; `wiz` covers
+  `container2backup.yaml` too. The cron recipe lists all nine jobs, "Machine-readable outputs"
+  lists every `--json` tool and exit code, and two contradictions are resolved
+  (`pg-local-deploy.sh` has a non-interactive mode; the wizard edits `sizing` and
+  `install_modules` besides scalars). A table row with unescaped `|` no longer breaks the table.
+- **ReadMe.md (DE/EN):** current versions throughout; new entries for `dosize`, `pgup`, the pull
+  update, `ownerp_mute.py`, `ownerp_migrate.py` and the test-restore playbooks; the restore row no
+  longer says "being redone". The complete alias reference is `docs/usage/09-reference.md` —
+  `fish/README.md` only lists the most-used ones, and the links now say so.
+- **README_BackUp.md, 09-reference.md:** `--only-db` and `--validate` for `dobk`, `--no-cache`,
+  `--type` and `--comment` for `doup`.
+
 ## Change: reference Dockerfiles start from the base images of 16.12.2026 (16.12.2026)
 
 *Dockerfiles/v16-odoo/Dockerfile · Dockerfiles/v18-odoo/Dockerfile ·

@@ -493,6 +493,8 @@ rm -rf /tmp/odoo_restore
 Das Skript unterstützt folgende Kommandozeilenparameter:
 
 - `--sql-only`: Erzwingt den SQL-Dump-Only-Modus für alle Datenbanken, unabhängig von der Einstellung in der YAML-Datei
+- `--only-db NAME` (seit 4.14.0, wiederholbar): Sichert nur die genannten Datenbanken. Dienste, Off-Site-Sync und die Bereinigung alter Archive entfallen in diesem Lauf. Ein unbekannter Name wird abgelehnt, bevor irgendetwas beginnt. Kombinierbar mit `--sql-only` — so sichert `pgup` eine Datenbank vor dem Update
+- `--validate`: Prüft nur die Konfiguration (über `ownerp_validate.py`) und beendet sich dann
 
 Diese Option ist besonders nützlich, wenn das Skript per Cron zu unterschiedlichen Zeiten mit unterschiedlichen Backup-Strategien ausgeführt werden soll:
 
@@ -502,6 +504,9 @@ Diese Option ist besonders nützlich, wenn das Skript per Cron zu unterschiedlic
 
 # Nur SQL-Dump (schneller, spart Speicherplatz)
 /pfad/zu/container2backup.py --sql-only
+
+# Nur eine Datenbank, nur SQL (z. B. vor einem Eingriff)
+/pfad/zu/container2backup.py --sql-only --only-db live_db
 ```
 
 ### Automatisierung mit Cron
@@ -1018,6 +1023,8 @@ rm -rf /tmp/odoo_restore
 The script supports the following command line parameters:
 
 - `--sql-only`: Forces SQL dump only mode for all databases, regardless of the settings in the YAML file
+- `--only-db NAME` (since 4.14.0, repeatable): Backs up only the named databases. Services, off-site sync and the cleanup of old archives are skipped in that run. An unknown name is refused before anything starts. Combines with `--sql-only` — that is how `pgup` backs up a database before an update
+- `--validate`: Only validates the configuration (via `ownerp_validate.py`), then exits
 
 This option is particularly useful when the script is executed by cron at different times with different backup strategies:
 
@@ -1027,6 +1034,9 @@ This option is particularly useful when the script is executed by cron at differ
 
 # SQL dump only (faster, saves disk space)
 /path/to/container2backup.py --sql-only
+
+# One database only, SQL only (e.g. before an intervention)
+/path/to/container2backup.py --sql-only --only-db live_db
 ```
 
 ### Automation with Cron
