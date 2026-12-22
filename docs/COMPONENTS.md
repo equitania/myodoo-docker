@@ -1689,7 +1689,7 @@ in this repository, stay in `CLAUDE.md`.
   the wizard lists, never the public DNS address
 - Interactive only — no flags, not for cron or CI
 
-#### 27. nginx-cert-guard.py (v1.2.0)
+#### 27. nginx-cert-guard.py (v1.2.1)
 - **Purpose**: keep nginx up when one customer vhost breaks (a missing certificate,
   or a `listen <hostname>` whose DNS moved away), and warn early when a domain
   stops pointing at this server

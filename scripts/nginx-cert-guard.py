@@ -4,8 +4,8 @@
 # Title:            nginx-cert-guard.py
 # Description:      Keep nginx up when a single customer vhost breaks, and warn
 #                   early when a (sub)domain stops pointing at this server.
-# Version:          1.2.0
-# Date:             13.08.2026
+# Version:          1.2.1
+# Date:             22.12.2026
 # Author:           Equitania Software GmbH
 # ==============================================================================
 # Why this exists:
@@ -20,6 +20,11 @@
 #   else's IP — so the "does it resolve" test saw nothing, and nginx died with
 #   `bind() to <foreign-ip>:443 failed (99: Cannot assign requested address)`.
 #   Resolvability was never the property that mattered; bindability is.
+#
+#   v1.2.1 (22.12.2026): a file without a `server` block (shared `map`,
+#   `limit_req_zone`, `upstream` ...) is not a customer site. The nightly check
+#   used to read its file name as a domain, found no DNS record and disabled it;
+#   the next nginx start then failed for every site using those settings.
 #
 # What it does:
 #   --reconcile [--start]  Reactive safety net (the must-have): if `nginx -t` fails,
@@ -93,6 +98,9 @@ DEFAULT_CONF_DIR = "/etc/nginx/conf.d"
 DEFAULT_STATE_FILE = "/var/lib/nginx-cert-guard/state.json"
 # Never touch the SNI catch-all or other non-customer infrastructure vhosts.
 SKIP_FILES = {"00-default.conf"}
+
+_COMMENT_RE = re.compile(r"(?:^|(?<=\s))#.*$", re.MULTILINE)
+_SERVER_BLOCK_RE = re.compile(r"(?:^|[\s;{}])server\s*\{")
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(levelname)s - %(message)s")
@@ -177,12 +185,27 @@ _LISTEN_RE = re.compile(r"^\s*listen\s+([^;]+);", re.MULTILINE)
 _SERVER_NAME_RE = re.compile(r"^\s*server_name\s+([^;]+);", re.MULTILINE)
 
 
+def has_server_block(conf_path):
+    """True if the file defines a `server { }` block, i.e. an actual site.
+
+    Files without one hold settings other vhosts depend on; disabling such a
+    file breaks those vhosts. An unreadable file counts as a site, so that
+    --reconcile can still isolate it when it stops nginx from starting.
+    """
+    try:
+        text = conf_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    return bool(_SERVER_BLOCK_RE.search(_COMMENT_RE.sub("", text)))
+
+
 def active_vhosts(conf_dir):
     """Active customer vhost .conf files (skipping infrastructure files)."""
     d = Path(conf_dir)
     if not d.is_dir():
         return []
-    return sorted(p for p in d.glob("*.conf") if p.name not in SKIP_FILES)
+    return sorted(p for p in d.glob("*.conf")
+                  if p.name not in SKIP_FILES and has_server_block(p))
 
 
 def quarantined_vhosts(conf_dir):

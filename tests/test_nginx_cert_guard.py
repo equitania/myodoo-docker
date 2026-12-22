@@ -21,6 +21,7 @@ import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
 _spec = importlib.util.spec_from_file_location(
@@ -203,6 +204,72 @@ class ListenBoundClassificationTest(VhostFixture):
     def test_domain_only_in_server_name_is_soft(self):
         path = self.vhost("other-customer.example", listen_host=HOST_IP)
         self.assertNotIn(guard.domain_of(path), guard.listen_hosts(path))
+
+
+SHARED_CONF = """\
+# Shared settings, used by every server { } block.
+map $http_user_agent $blocked_bot {
+    default 0;
+    "~*(ExampleBot)" 1;
+}
+upstream backend {
+    server 127.0.0.1:8069;
+}
+limit_req_zone $binary_remote_addr zone=bot_limit:10m rate=20r/m;
+"""
+
+
+class SharedConfigFileTest(VhostFixture):
+    """A conf.d file without a server block is not a customer site (v1.2.1).
+
+    Real outage (22.12.2026): the nightly check read `00-bot-protection.conf` as
+    a domain, found no DNS record and quarantined it after three runs. The next
+    nginx start failed on the missing variable, and the isolation loop then
+    disabled five healthy vhosts.
+    """
+
+    def shared(self, name="00-bot-protection.conf", text=SHARED_CONF):
+        path = self.conf_dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def names(self):
+        return [p.name for p in guard.active_vhosts(self.conf_dir)]
+
+    def test_file_without_server_block_is_not_a_vhost(self):
+        self.shared()
+        self.vhost("example.de")
+        self.assertEqual(self.names(), ["example.de.conf"])
+
+    def test_commented_out_server_block_does_not_count(self):
+        self.shared(text="# server {\n#   server_name old.example;\n# }\n")
+        self.assertEqual(self.names(), [])
+
+    def test_server_block_spellings_are_recognised(self):
+        self.shared("a.conf", "server{ listen 80; }\n")
+        self.shared("b.conf", "server\n{\n    listen 80;\n}\n")
+        self.shared("c.conf", "map $a $b { default 0; } server { listen 80; }\n")
+        self.assertEqual(self.names(), ["a.conf", "b.conf", "c.conf"])
+
+    def test_unreadable_file_is_still_treated_as_a_vhost(self):
+        (self.conf_dir / "broken.conf").symlink_to(self.conf_dir / "missing")
+        self.assertEqual(self.names(), ["broken.conf"])
+
+    def test_nightly_check_never_disables_it(self):
+        self.fake_dns({"example.de": HOST_IP})
+        shared = self.shared()
+        site = self.vhost("example.de", listen_host=HOST_IP)
+        env = {"GUARD_SERVER_IPS": HOST_IP, "GUARD_FAIL_THRESHOLD": "3"}
+        argv = ["--check", "--apply", "--nginx-conf-dir", str(self.conf_dir),
+                "--state-file", str(self.conf_dir / "state.json")]
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(guard, "load_environment"), \
+                mock.patch.object(guard, "have", return_value=False), \
+                mock.patch.object(guard, "send_alert"):
+            for _ in range(4):
+                guard.main(argv)
+        self.assertTrue(shared.exists())
+        self.assertTrue(site.exists())
 
 
 if __name__ == "__main__":

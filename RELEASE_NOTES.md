@@ -1,5 +1,26 @@
 # Release Notes
 
+## nginx-cert-guard 1.2.1: shared config files are no longer disabled (22.12.2026)
+
+*scripts/nginx-cert-guard.py*
+
+The nightly `--check --apply` treated every `*.conf` in `/etc/nginx/conf.d` as a
+customer site. A file holding only shared settings (a `map` and a
+`limit_req_zone`) had its file name looked up in DNS and was disabled after three
+runs. nginx kept running until the next certificate renewal restarted it; the
+start then failed on the missing variable, and the guard disabled five healthy
+sites until the configuration was valid again. Visitors got another site's
+certificate and a browser warning.
+
+### Fixed
+
+- Files without a `server` block are not sites: the guard no longer checks,
+  counts, lists or disables them. The same applies to the vhost checks in
+  `server-readiness.py`, which use the guard's list.
+- A file already disabled this way comes back with
+  `nginx-cert-guard.py --restore <file name without .conf>`, before the sites
+  that depend on it.
+
 ## doup 5.32.0 / odoo_build_cache 1.9.0: progress bar for the release download (18.12.2026)
 
 *scripts/update_docker_odoo.py · scripts/odoo_build_cache.py*
